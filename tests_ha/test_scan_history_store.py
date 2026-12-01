@@ -80,6 +80,30 @@ async def test_non_admin_cannot_read_private_history(hass,hass_ws_client):
         assert reply["success"] is False
         assert reply["error"]["code"]=="unauthorized"
 
+async def test_scan_websocket_requires_admin_and_calls_scanner_once(hass, hass_ws_client):
+    from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY
+    from custom_components.ha_network_map.const import DATA_SCANNER, DOMAIN
+
+    scanner = AsyncMock()
+    scanner.scan.return_value = {"device_count": 0}
+    hass.data[DOMAIN] = {DATA_SCANNER: scanner}
+    ws.async_register_commands(hass)
+    clients = []
+    for group in (GROUP_ID_READ_ONLY, GROUP_ID_ADMIN):
+        user = await hass.auth.async_create_user("Fixture " + group, group_ids=[group])
+        token = await hass.auth.async_create_refresh_token(user, client_id="http://127.0.0.1/synthetic-client")
+        clients.append(await hass_ws_client(hass, hass.auth.async_create_access_token(token)))
+    await clients[0].send_json({"id": 1, "type": "ha_network_map/scan"})
+    denied = await clients[0].receive_json()
+    assert denied["success"] is False
+    assert denied["error"]["code"] == "unauthorized"
+    scanner.scan.assert_not_awaited()
+    await clients[1].send_json({"id": 1, "type": "ha_network_map/scan"})
+    allowed = await clients[1].receive_json()
+    assert allowed["success"] is True
+    assert allowed["result"] == {"device_count": 0}
+    scanner.scan.assert_awaited_once()
+
 async def test_native_store_corrupt_file_is_unchanged_and_never_recaptured(hass):
     from pathlib import Path
     file=Path(hass.config.path(".storage","ha_network_map.scan_history"))

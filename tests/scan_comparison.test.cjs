@@ -28,6 +28,23 @@ test('readonly role makes no history requests and revocation erases private data
  f.card.hass={...f.hass,user:{id:'ordinary',is_admin:false}};assert.equal(f.card._comparison.data,null);assert.equal(f.card._comparison.history.length,0);assert.doesNotMatch(f.card.shadowRoot.textContent,/192\.0\.2/);
  }finally{f.close();}
 });
+test('role loss while comparison response is pending discards the late private data',async()=>{
+ const f=fixture();try{
+  let resolveCompare;
+  const original=f.hass.callWS;
+  f.hass.callWS=command=>command.type==='ha_network_map/compare_scans'
+   ? (f.calls.push(command),new Promise(resolve=>{resolveCompare=resolve;})) : original(command);
+  f.card.hass=f.hass;await flush();f.card.activeTab='comparison';
+  const pending=f.card._loadComparison();await flush();assert.equal(typeof resolveCompare,'function');
+  const count=f.calls.length;
+  f.hass.user.is_admin=false;f.card.hass=f.hass;
+  assert.equal(f.card._comparison.data,null);assert.equal(f.card._comparison.history.length,0);
+  resolveCompare(f.result);await pending;await flush();
+  assert.equal(f.card._comparison.data,null);assert.equal(f.card._comparison.history.length,0);
+  assert.doesNotMatch(f.card.shadowRoot.textContent,/192\.0\.2/);
+  assert.equal(f.calls.length,count);
+ }finally{f.close();}
+});
 test('mutable HA instance identity clears old comparison even with the same connection and user',async()=>{
  const f=fixture();try{
   f.hass.config={instance_id:'synthetic-a'};f.card.hass=f.hass;await flush();
