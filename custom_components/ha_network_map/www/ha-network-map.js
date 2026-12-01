@@ -751,6 +751,17 @@ function _bindFamilyRecords(card, restoreFocus = null) {
 
 const _FAMILY_RECORD_CSS = `
 /* Container content width controls only presentation. Wide table cells stay intact. */
+ :host,.card {min-width:0;max-width:100%;}
+.card.compact .stats-bar {gap:6px;margin-bottom:8px;}
+.card.compact .stat-mini {padding:6px;}
+.card.compact .toolbar {gap:4px;margin-bottom:6px;}
+.card.compact td,.card.compact th {padding:6px 8px;}
+.card.compact .ht-device-records > details {padding:4px 0;}
+.card.compact .ht-device-records .record-fields {gap:2px;margin:4px;}
+.card.compact .pg {margin-top:8px;padding:6px 0;}
+.card.compact .tree-group {margin-bottom:4px;}
+.card {overflow-wrap:anywhere;}
+.tw {max-width:100%;}
 .ht-device-layout {min-width:0;max-width:100%;}
 .ht-device-layout [hidden] {display:none !important;}
 .ht-record-sorts {display:flex;flex-wrap:wrap;gap:8px;margin-block:8px;}
@@ -839,6 +850,7 @@ class HaNetworkMap extends HTMLElement {
     this._scanAction = { state: 'not_checked', reason: null };
     this._deviceRegistry = [];
     this._includeNonNetwork = false;
+    this._addressFilter = 'all';
     this._devicePrefs = {};
     this._readEpoch = 0;
     this._readRequest = null;
@@ -948,8 +960,10 @@ class HaNetworkMap extends HTMLElement {
 
   setConfig(config) {
     this.config = config;
+    this.shadowRoot.querySelector('.card')?.classList.toggle('compact', config.compact === true);
     this._title = config.title || 'Network Map';
     this._routerIp = typeof config.router_ip === 'string' ? config.router_ip.trim() : '';
+    if (!this._firstHassRender && ['devices', 'topology', 'comparison', 'bindings'].includes(config.default_tab)) this.activeTab = config.default_tab;
     this._lastHtml = '';
   }
 
@@ -1005,6 +1019,7 @@ class HaNetworkMap extends HTMLElement {
       // reachability data; subsequent HA events schedule bounded fresh reads.
       this._loadBindings();
       this._loadDevicePrefs();
+      this._loadViewPrefs();
       this._loadDeviceRegistry().then(() => this._reloadFromApi()).then(() => {
         this._doRender();
       });
@@ -1160,6 +1175,19 @@ class HaNetworkMap extends HTMLElement {
   _saveDevicePrefs() {
     try { localStorage.setItem('ha-network-map-device-prefs', JSON.stringify(this._devicePrefs)); }
     catch (e) { console.warn('[ha-network-map] Device preferences could not be saved', e); }
+  }
+
+  _loadViewPrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ha-network-map-view-prefs') || '{}');
+      if (['all', 'ip', 'mac_only', 'no_address'].includes(saved.address)) this._addressFilter = saved.address;
+      this._includeNonNetwork = saved.includeNonNetwork === true;
+    } catch (_) { /* Keep defaults for invalid or unavailable storage. */ }
+  }
+
+  _saveViewPrefs() {
+    try { localStorage.setItem('ha-network-map-view-prefs', JSON.stringify({address: this._addressFilter, includeNonNetwork: this._includeNonNetwork})); }
+    catch (_) { /* The current view remains usable without storage. */ }
   }
 
   _preferenceId(device) { return device.device_id ? `device:${device.device_id}` : device.mac ? `mac:${device.mac.toLowerCase()}` : `key:${device.key}`; }
@@ -1739,7 +1767,10 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _filterSort() {
-    let f = this.devices;
+    let f = this.devices.slice();
+    if (this._addressFilter === 'ip') f = f.filter(d => !!d.ip);
+    if (this._addressFilter === 'mac_only') f = f.filter(d => !!d.mac && !d.ip);
+    if (this._addressFilter === 'no_address') f = f.filter(d => !d.mac && !d.ip);
     if (this._catFilter && this._catFilter !== 'all') {
       f = f.filter(d => d.category === this._catFilter);
     }
@@ -1805,7 +1836,7 @@ class HaNetworkMap extends HTMLElement {
       }
     }
 
-    const html = css + '<div class="card">' +
+    const html = css + '<div class="card' + (this.config.compact === true ? ' compact' : '') + '">' +
       '<div class="card-header-wrapper">' +
       '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
       '<div class="header-footer">' +
@@ -1884,8 +1915,10 @@ class HaNetworkMap extends HTMLElement {
       h += this._renderDeviceDetail(this.selectedDevice);
     }
 
+    const addressOptions = [['all', this._lang === 'pl' ? 'Wszystkie adresy' : 'All addresses'], ['ip', this._lang === 'pl' ? 'Z adresem IP' : 'Has IP address'], ['mac_only', this._lang === 'pl' ? 'MAC bez IP' : 'MAC without IP'], ['no_address', this._lang === 'pl' ? 'Bez MAC i IP' : 'No MAC or IP']].map(([value, label]) => '<option value="' + value + '"' + (this._addressFilter === value ? ' selected' : '') + '>' + _esc(label) + '</option>').join('');
     const catOpts = cats.map(c => '<option value="' + _esc(c) + '"' + (this._catFilter === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('');
     h += '<div class="toolbar"><input type="text" class="si" id="sI" aria-label="' + _esc(this._t('searchPlaceholder')) + '" placeholder="' + this._t('searchPlaceholder') + '" value="' + _esc(this.searchQuery || '') + '">' +
+      '<select class="fs" id="addressFilter" aria-label="' + (this._lang === 'pl' ? 'Filtr adresów' : 'Address filter') + '">' + addressOptions + '</select>' +
       '<select class="fs" id="cF" aria-label="' + _esc(this._t('category')) + '"><option value="all">' + this._t('allCategories') + '</option>' + catOpts + '</select>' +
       '<label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label>' +
       '<label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>';
@@ -2341,10 +2374,18 @@ class HaNetworkMap extends HTMLElement {
       });
     }
 
+    const addressFilter = this.shadowRoot.querySelector('#addressFilter');
+    if (addressFilter) addressFilter.addEventListener('change', e => {
+      this._addressFilter = e.target.value;
+      this._saveViewPrefs();
+      this._filterSort();
+      this._doRender();
+    });
+
     const showOther = this.shadowRoot.querySelector('#showOther');
     if (showOther) showOther.addEventListener('change', async e => {
       this._includeNonNetwork = e.target.checked;
-      this._currentPage = 1;
+      this._saveViewPrefs();
       await this._reloadFromApi();
       this._doRender();
     });
@@ -2531,6 +2572,7 @@ class HaNetworkMap extends HTMLElement {
 #comparison button {cursor:pointer;}
 #comparison button:disabled {opacity:.6;cursor:default;}
 #comparison :focus-visible {outline:2px solid var(--bento-primary);outline-offset:2px;}
+#comparison select {font-size:16px !important;}
 #comparison label {flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:4px;}
 #comparison select {width:100%;}
 .comparison-metadata {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;}
@@ -2603,7 +2645,7 @@ class HaNetworkMap extends HTMLElement {
     'color: var(--bento-text); font-size: 13px; }' +
     'tr:hover td { background: rgba(59,130,246,.04); }' +
     'tr { cursor: pointer; }' +
-    '.di { font-size: 16px; margin-right: 4px; vertical-align: middle; }' +
+    '.di { font-size: 20px; margin-right: 4px; vertical-align: middle; }' +
     '.device-detail-button { padding: 4px 2px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }' +
     '.dn { font-weight: 500; }' +
     '.ds { font-size: 11px; color: var(--bento-text-muted); }' +
@@ -2727,11 +2769,16 @@ class HaNetworkMapEditor extends HTMLElement {
       <div>
         <label for="cf_router_ip">${this._hass?.language?.startsWith('pl') ? 'IP routera' : 'Router IP'}</label>
         <input type="text" id="cf_router_ip" value="${_esc(this._config?.router_ip || '')}">
-      
-        </div>
+      </div>
+      <div><label for="cf_compact"><input type="checkbox" id="cf_compact" ${this._config?.compact === true ? 'checked' : ''}> ${this._hass?.language?.startsWith('pl') ? 'Kompaktowe odstępy' : 'Compact spacing'}</label></div>
     `;
 
     _restoreFamilyEditorFocus(this, familyFocus);
+    const compact = this.shadowRoot.querySelector('#cf_compact');
+    compact?.addEventListener('change', e => {
+      this._config = { ...this._config, compact: e.target.checked };
+      this._dispatch();
+    });
     const f_title = this.shadowRoot.querySelector('#cf_title');
     if (f_title) {
       f_title.addEventListener('input', (e) => {
