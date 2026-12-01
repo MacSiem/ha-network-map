@@ -144,9 +144,35 @@ survive an IP change. **Unbind** removes the local reference.
 
 ## Entities
 
-This integration exposes **no entities**. It is a WebSocket API + bundled
-Lovelace card only — there are no `sensor.*` or `binary_sensor.*` platforms.
-Device and reachability data live in the integration's in-memory state and
+The integration provides four native sensors on the Network Map device: device,
+online and offline counts, and the time of the last successful scan. Values are
+unknown until a scan completes, including when no measurements exist after a
+restart. It also provides a **Scan network** button, disabled by default in the
+entity registry. An administrator may enable it in the device's entity settings;
+pressing it invokes the existing administrator-only scan service with the caller's
+context. Home Assistant system automations follow the service's usual privilege
+model. Setup, reading sensors and changing card settings do not start a scan.
+
+After comparable fully covered completed scans, `ha_network_map_new_device` is
+emitted once when new stable device identities appear. Its payload contains only
+`count`, with no device identifiers or addresses; the first eligible scan sets
+a baseline. Address-class filters let you select all, IP, MAC, or no-address
+devices (MAC means MAC without IP), and the card editor offers optional compact spacing. Device preferences
+and the selected filter remain browser-local.
+
+**Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
+offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
+skanowania wartości są nieznane. Przycisk **Scan network** jest domyślnie
+wyłączony; administrator może go włączyć w ustawieniach encji urządzenia.
+Wywołuje on istniejącą usługę administratora z kontekstem osoby wywołującej;
+automatyzacje systemowe podlegają zwykłym zasadom tej usługi. Konfiguracja,
+odczyt sensorów i ustawienia karty nie uruchamiają skanowania. Po porównywalnych
+pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
+jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
+skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są
+dostępne w karcie; filtr i preferencje urządzeń są lokalne dla przeglądarki.
+
+Device and reachability data also live in the integration's in-memory state and
 are read by the card over the WebSocket commands below. Completed scan history is stored separately in Home Assistant:
 
 | WebSocket command | Access | Description |

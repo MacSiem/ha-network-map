@@ -1,5 +1,5 @@
 DOMAIN = "ha_network_map"
-VERSION = "5.1.0"
+VERSION = "5.3.0"
 CARD_FILENAME = "ha-network-map.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 STATIC_URL_BASE = f"/{DOMAIN}"

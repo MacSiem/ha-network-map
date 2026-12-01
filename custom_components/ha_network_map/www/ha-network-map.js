@@ -1,4 +1,4 @@
-/* HA Tools split — ha-network-map v5.1.0 (2026-10-13) — single-tool standalone repo */
+/* HA Tools split — ha-network-map v5.3.0 (2026-12-01) — single-tool standalone repo */
 (function() {
 'use strict';
 
