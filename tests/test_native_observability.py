@@ -13,8 +13,12 @@ def _stub_homeassistant():
     components = types.ModuleType("homeassistant.components")
     helpers = types.ModuleType("homeassistant.helpers")
     entity_module = types.ModuleType("homeassistant.helpers.entity")
+    exceptions = types.ModuleType("homeassistant.exceptions")
+    exceptions.HomeAssistantError = type("HomeAssistantError", (Exception,), {})
 
     class Entity:
+        _context = None
+
         async def async_added_to_hass(self):
             return None
 
@@ -45,6 +49,7 @@ def _stub_homeassistant():
         "homeassistant.components.button": button,
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.entity": entity_module,
+        "homeassistant.exceptions": exceptions,
     })
 
 
@@ -67,6 +72,7 @@ def _load(name):
 const = _load("const")
 _load("native")
 sensor = _load("sensor")
+button = _load("button")
 
 
 class Scanner:
@@ -105,3 +111,37 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         })
         self.assertEqual({tuple(entity._attr_device_info["identifiers"])[0] for entity in entities},
                          {(const.DOMAIN, "entry-id")})
+
+    def test_button_forwards_original_context_to_guarded_service(self):
+        scanner = Scanner()
+        calls = []
+
+        async def service_call(domain, service, data, *, blocking, context):
+            calls.append((domain, service, data, blocking, context))
+            if context.user_id != "admin":
+                raise PermissionError("denied by admin service")
+            await scanner.scan()
+
+        hass = types.SimpleNamespace(
+            data={const.DOMAIN: {const.DATA_SCANNER: scanner}},
+            services=types.SimpleNamespace(async_call=service_call),
+        )
+        entities = []
+        asyncio.run(button.async_setup_entry(hass, types.SimpleNamespace(entry_id="entry-id"), entities.extend))
+        control = entities[0]
+        self.assertFalse(control._attr_entity_registry_enabled_default)
+        self.assertEqual(scanner.presses, 0)
+        with self.assertRaisesRegex(Exception, "without a service call context"):
+            asyncio.run(control.async_press())
+        self.assertEqual(calls, [])
+        for user_id in ("ordinary", "unknown"):
+            control._context = types.SimpleNamespace(user_id=user_id)
+            with self.assertRaises(PermissionError):
+                asyncio.run(control.async_press())
+            self.assertEqual(scanner.presses, 0)
+            self.assertIs(calls[-1][-1], control._context)
+        control._context = types.SimpleNamespace(user_id="admin")
+        asyncio.run(control.async_press())
+        self.assertEqual(scanner.presses, 1)
+        self.assertEqual(calls[-1][:4], (const.DOMAIN, "scan", {}, True))
+        self.assertIs(calls[-1][-1], control._context)
