@@ -73,15 +73,15 @@ loopback devices. The saved measurements survive a restart. Counts and changes
 come first; expand **Measurement and scope details** for the exact timestamps,
 method, scope and coverage. No household network is shown.*
 
-### Device map in 5.0.20
+### Device map in 5.3.0
 
-| Light | Dark |
+| Desktop · English · light | Mobile (390 px) · Polski · light |
 |---|---|
-| ![Devices tab in English, administrator panel in light theme](docs/screenshots/card-map-light-5.0.20.jpg) | ![Devices tab in Polish, household Sections card in dark theme](docs/screenshots/card-map-dark-5.0.20.jpg) |
+| ![Devices tab in the English desktop sidebar panel, light theme](docs/screenshots/devices-desktop-en-light-5.3.0.png) | ![Zakładka Urządzenia w polskim panelu bocznym na ekranie 390 px, jasny motyw](docs/screenshots/devices-mobile-pl-light-5.3.0.png) |
 
-*Captured from 5.0.20 running in Home Assistant with synthetic QA devices.
-The English light view shows the administrator panel; the Polish dark view
-shows a household card in a Sections dashboard. These screenshots contain no household data.
+*Captured from 5.3.0 running in Home Assistant with synthetic QA devices.
+The English desktop and Polish mobile views show the sidebar panel in the light theme.
+These screenshots contain no household data.
 The Topology tab renders the same devices as a hub-and-spoke graph. Dark mode
 follows your Home Assistant theme.*
 
