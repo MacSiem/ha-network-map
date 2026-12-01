@@ -760,7 +760,8 @@ const _FAMILY_RECORD_CSS = `
 .card.compact .ht-device-records .record-fields {gap:2px;margin:4px;}
 .card.compact .pg {margin-top:8px;padding:6px 0;}
 .card.compact .tree-group {margin-bottom:4px;}
-.card {overflow-wrap:anywhere;}
+/* Rendered children are replaced on data updates; keep scroll anchoring on stable ancestors. */
+.card {overflow-wrap:anywhere;overflow-anchor:none;}
 .tw {max-width:100%;}
 .ht-device-layout {min-width:0;max-width:100%;}
 .ht-device-layout [hidden] {display:none !important;}
