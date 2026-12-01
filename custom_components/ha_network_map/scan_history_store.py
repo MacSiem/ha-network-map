@@ -163,6 +163,27 @@ class ScanHistory:
         """No Store call, no migration and no discovery. Caller enforces admin."""
         return {"status":self._status,"snapshots":[metadata(s) for s in self._retained()]}
 
+    def event_baseline(self):
+        """Return the latest complete, identity-safe baseline for local events.
+
+        It is intentionally not exposed through WebSocket.  A partial capture
+        cannot prove that a device is new, so it is never used for this purpose.
+        """
+        for snapshot in self._retained():
+            if snapshot["coverage"] != "full":
+                continue
+            identities = frozenset(
+                row["stable_id"] for row in snapshot["records"] if row["stable_id"]
+            )
+            method = snapshot["method"]
+            scope = snapshot["scope"]
+            fingerprint = (
+                tuple(method["ports"]), method["timeout"], method["max_concurrent"],
+                scope["include_public_ips"],
+            )
+            return identities, fingerprint
+        return None
+
     def comparison(self,before_id=None,after_id=None):
         rows = self._retained()
         after = next((s for s in rows if s["id"] == after_id),None) if after_id else (rows[0] if rows else None)
