@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.3.0 (2026-12-01)
+
+- Add passive device, online, offline and last successful scan sensors; values remain unknown until a completed scan.
+- Add an optional native scan button, disabled by default, using the existing administrator-guarded service and caller context.
+- Emit a count-only new-device event for comparable, fully covered completed scans.
+- Add address-class filtering and an optional compact card layout; preserve browser-local device preferences.
+
 ## 5.1.0 (2026-10-13)
 
 - Exclude addressless HA service records from scan coverage so complete network scans can confirm new and missing devices; real devices without IPs still report partial coverage.
