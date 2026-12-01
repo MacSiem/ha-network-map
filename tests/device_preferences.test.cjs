@@ -136,3 +136,30 @@ test('address classes filter mixed devices, keep selection and persist without s
     card._addressFilter = 'ip'; card._filterSort(); assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['IP']);
   } finally { dom.window.close(); }
 });
+
+test('compact editor persists boolean and updates card in place; old config and default tab stay compatible', () => {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8'));
+    const card = dom.window.document.createElement('ha-network-map'); dom.window.document.body.append(card);
+    card.setConfig({ title: 'Old', default_tab: 'topology' });
+    assert.equal(card.activeTab, 'topology');
+    card._hass = { user: { is_admin: false }, states: {} }; card._doRender();
+    const element = card.shadowRoot.querySelector('.card');
+    assert.equal(element.classList.contains('compact'), false);
+    const editor = dom.window.document.createElement('ha-network-map-editor');
+    editor.hass = { language: 'pl' }; editor.setConfig({ title: 'Old', default_tab: 'topology' });
+    const checkbox = editor.shadowRoot.querySelector('#cf_compact');
+    assert.equal(checkbox.checked, false); assert.match(checkbox.parentElement.textContent, /Kompaktowe/);
+    let saved; editor.addEventListener('config-changed', e => { saved = e.detail.config; card.setConfig(saved); });
+    checkbox.checked = true; checkbox.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(saved.compact, true); assert.equal(saved.default_tab, 'topology');
+    assert.equal(card.shadowRoot.querySelector('.card'), element); assert.ok(element.classList.contains('compact'));
+    checkbox.checked = false; checkbox.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(saved.compact, false); assert.equal(element.classList.contains('compact'), false);
+    card._firstHassRender = true; card.activeTab = 'devices'; card.setConfig({ default_tab: 'topology', compact: true });
+    assert.equal(card.activeTab, 'devices'); card._doRender(); assert.ok(card.shadowRoot.querySelector('.card.compact'));
+    const invalid = dom.window.document.createElement('ha-network-map'); invalid.setConfig({ default_tab: 'invalid' }); assert.equal(invalid.activeTab, 'devices');
+    editor.hass = { language: 'en' }; assert.match(editor.shadowRoot.querySelector('label[for="cf_compact"]').textContent, /Compact spacing/);
+  } finally { dom.window.close(); }
+});

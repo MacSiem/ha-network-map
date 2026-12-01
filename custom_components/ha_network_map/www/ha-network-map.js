@@ -751,7 +751,15 @@ function _bindFamilyRecords(card, restoreFocus = null) {
 
 const _FAMILY_RECORD_CSS = `
 /* Container content width controls only presentation. Wide table cells stay intact. */
-:host,.card {min-width:0;max-width:100%;}
+ :host,.card {min-width:0;max-width:100%;}
+.card.compact .stats-bar {gap:6px;margin-bottom:8px;}
+.card.compact .stat-mini {padding:6px;}
+.card.compact .toolbar {gap:4px;margin-bottom:6px;}
+.card.compact td,.card.compact th {padding:6px 8px;}
+.card.compact .ht-device-records > details {padding:4px 0;}
+.card.compact .ht-device-records .record-fields {gap:2px;margin:4px;}
+.card.compact .pg {margin-top:8px;padding:6px 0;}
+.card.compact .tree-group {margin-bottom:4px;}
 .card {overflow-wrap:anywhere;}
 .tw {max-width:100%;}
 .ht-device-layout {min-width:0;max-width:100%;}
@@ -952,6 +960,7 @@ class HaNetworkMap extends HTMLElement {
 
   setConfig(config) {
     this.config = config;
+    this.shadowRoot.querySelector('.card')?.classList.toggle('compact', config.compact === true);
     this._title = config.title || 'Network Map';
     this._routerIp = typeof config.router_ip === 'string' ? config.router_ip.trim() : '';
     if (!this._firstHassRender && ['devices', 'topology', 'comparison', 'bindings'].includes(config.default_tab)) this.activeTab = config.default_tab;
@@ -1827,7 +1836,7 @@ class HaNetworkMap extends HTMLElement {
       }
     }
 
-    const html = css + '<div class="card">' +
+    const html = css + '<div class="card' + (this.config.compact === true ? ' compact' : '') + '">' +
       '<div class="card-header-wrapper">' +
       '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
       '<div class="header-footer">' +
@@ -2760,11 +2769,16 @@ class HaNetworkMapEditor extends HTMLElement {
       <div>
         <label for="cf_router_ip">${this._hass?.language?.startsWith('pl') ? 'IP routera' : 'Router IP'}</label>
         <input type="text" id="cf_router_ip" value="${_esc(this._config?.router_ip || '')}">
-      
-        </div>
+      </div>
+      <div><label for="cf_compact"><input type="checkbox" id="cf_compact" ${this._config?.compact === true ? 'checked' : ''}> ${this._hass?.language?.startsWith('pl') ? 'Kompaktowe odstępy' : 'Compact spacing'}</label></div>
     `;
 
     _restoreFamilyEditorFocus(this, familyFocus);
+    const compact = this.shadowRoot.querySelector('#cf_compact');
+    compact?.addEventListener('change', e => {
+      this._config = { ...this._config, compact: e.target.checked };
+      this._dispatch();
+    });
     const f_title = this.shadowRoot.querySelector('#cf_title');
     if (f_title) {
       f_title.addEventListener('input', (e) => {
