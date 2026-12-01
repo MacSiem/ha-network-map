@@ -11,7 +11,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.setup import async_setup_component
 from homeassistant.util.file import WriteError
 
-from custom_components.ha_network_map import async_unload_entry
 from custom_components.ha_network_map import frontend as card
 from custom_components.ha_network_map.const import (
     CARD_URL, DATA_FRONTEND_REGISTERED, DATA_PANEL_REGISTERED,
@@ -179,7 +178,7 @@ async def test_cleanup_failure_keeps_receipt_and_frontend_flag_until_retry(hass)
     entry = await _setup(hass)
     before = deepcopy(list(resources.async_items()))
     with patch.object(resources, "async_delete_item", AsyncMock(side_effect=OSError("delete unavailable"))):
-        assert await async_unload_entry(hass, entry)
+        assert await hass.config_entries.async_unload(entry.entry_id)
     bucket = hass.data[DOMAIN]
     assert bucket[DATA_FRONTEND_REGISTERED]
     assert bucket[CLEANUP_PENDING]
@@ -189,7 +188,13 @@ async def test_cleanup_failure_keeps_receipt_and_frontend_flag_until_retry(hass)
     assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
     assert list(resources.async_items()) == before
     assert await _owned(hass) == before
-    assert await async_unload_entry(hass, entry)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not bucket.get(CLEANUP_PENDING)
+    assert bucket[DATA_FRONTEND_REGISTERED]
+    assert list(resources.async_items()) == before
+    assert await _owned(hass) == before
+    assert await hass.config_entries.async_unload(entry.entry_id)
     assert not bucket.get(DATA_FRONTEND_REGISTERED)
     assert not bucket.get(CLEANUP_PENDING)
     assert await _owned(hass) == []
@@ -228,7 +233,7 @@ async def test_real_config_entry_cleanup_failure_recovers_on_setup_then_unload(h
     assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
     assert list(resources.async_items()) == owned
     assert await _owned(hass) == owned
-    # Exercise actual ConfigEntries state transitions; Network has no platforms.
+    # Exercise actual ConfigEntries state transitions, including platform unload.
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
