@@ -36,6 +36,7 @@ from .const import (
     DEFAULT_MAX_DEVICES_PER_SCAN,
     DEFAULT_PORTS,
     DEFAULT_PROBE_TIMEOUT_SECONDS,
+    EVENT_NEW_DEVICE,
 )
 
 from .scan_history import build_snapshot
@@ -147,6 +148,9 @@ class NetworkScanner:
         self._last_scan_started_at: float | None = None
         self._last_scan_finished_at: float | None = None
         self._scan_lock = asyncio.Lock()
+        self._listeners: set = set()
+        baseline = history.event_baseline() if history and hasattr(history, "event_baseline") else None
+        self._event_baseline = baseline
 
     # ---------------------------------------------------------- public API
 
@@ -302,35 +306,83 @@ class NetworkScanner:
                 raise
 
             self._last_scan_finished_at = time.time()
+            snapshot = build_snapshot(
+                [frozen[key] for key, _ in targets],
+                started=self._last_scan_started_at, finished=self._last_scan_finished_at,
+                ports=ports_tuple, timeout=timeout, max_concurrent=max_concurrent,
+                include_public_ips=include_public_ips, discovered=len(frozen),
+                eligible=eligible, skipped=skipped, reasons=discovery_reasons,
+            )
             if self._history is not None and not self._closed:
                 try:
-                    snapshot = build_snapshot(
-                        [frozen[key] for key,_ in targets],
-                        started=self._last_scan_started_at, finished=self._last_scan_finished_at,
-                        ports=ports_tuple, timeout=timeout, max_concurrent=max_concurrent,
-                        include_public_ips=include_public_ips, discovered=len(frozen),
-                        eligible=eligible, skipped=skipped, reasons=discovery_reasons,
-                    )
                     self._history_status = await self._history.async_append(snapshot)
                 except (ValueError,TypeError,OSError):
                     # Scan remains successful; never claim the history was saved.
                     self._history_status = "save_failed"
                     _LOGGER.warning("Completed scan history unavailable")
+            self._emit_new_device_event(snapshot)
+            self._notify_listeners()
             # The operation has finished; the lock exits before the caller sees this result.
             return self.get_status() | {"queued": False}
 
     def close(self) -> None:
         """Reject late capture after integration unload without new probes."""
         self._closed = True
+        self._listeners.clear()
+
+    def async_add_listener(self, listener):
+        """Subscribe a native entity to successful, explicitly requested scans."""
+        self._listeners.add(listener)
+
+        def _unsubscribe() -> None:
+            self._listeners.discard(listener)
+
+        return _unsubscribe
+
+    def _notify_listeners(self) -> None:
+        for listener in tuple(self._listeners):
+            try:
+                listener()
+            except Exception:  # pragma: no cover - an entity must not break scanning
+                _LOGGER.exception("Network Map observability listener failed")
+
+    def _emit_new_device_event(self, snapshot: dict[str, Any]) -> None:
+        """Emit one benign edge-triggered event for a proven newly known device."""
+        if snapshot["coverage"] != "full":
+            return
+        method = snapshot["method"]
+        scope = snapshot["scope"]
+        fingerprint = (
+            tuple(method["ports"]), method["timeout"], method["max_concurrent"],
+            scope["include_public_ips"],
+        )
+        identities = frozenset(
+            row["stable_id"] for row in snapshot["records"] if row["stable_id"]
+        )
+        baseline = self._event_baseline
+        # A first sample, a restored history with a different measurement
+        # policy, or an incomplete capture cannot establish a new device.
+        if baseline is not None and baseline[1] == fingerprint:
+            new_count = len(identities - baseline[0])
+            if new_count:
+                # The scanner helpers are also deliberately usable without a
+                # running Home Assistant event bus. Production always has one;
+                # a missing bus must not turn a completed scan into a failure.
+                bus = getattr(self.hass, "bus", None)
+                if bus is not None:
+                    bus.async_fire(EVENT_NEW_DEVICE, {"count": new_count})
+        self._event_baseline = identities, fingerprint
 
     def get_status(self) -> dict[str, Any]:
         reachable = sum(1 for d in self._devices.values() if d.reachable is True)
+        unreachable = sum(1 for d in self._devices.values() if d.reachable is False)
         with_ip = sum(1 for d in self._devices.values() if d.ip)
         return {
             "history_status": self._history_status,
             "device_count": len(self._devices),
             "with_ip": with_ip,
             "reachable": reachable,
+            "unreachable": unreachable,
             "last_scan_started_at": self._last_scan_started_at,
             "last_scan_finished_at": self._last_scan_finished_at,
             "queued": self._scan_lock.locked(),

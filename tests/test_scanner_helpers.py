@@ -398,3 +398,58 @@ class ScanBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshots[0]['coverage'], 'partial')
         self.assertEqual(snapshots[0]['skipped']['no_ip'], 2)
         self.assertIn('no_ip', snapshots[0]['reasons'])
+
+
+class NativeObservabilityScanTests(unittest.IsolatedAsyncioTestCase):
+    """Completed admin scans drive native observations without extra probing."""
+
+    def make_scanner(self, history=None):
+        events = []
+        bus = types.SimpleNamespace(async_fire=lambda event, data: events.append((event, data)))
+        hass = types.SimpleNamespace(data={}, bus=bus)
+        network = scanner.NetworkScanner(hass, history=history)
+        phase = [0]
+
+        def merge():
+            network._devices["a"] = scanner.Device(
+                key="a", device_id="a", name="A", ip="127.0.0.1"
+            )
+            if phase[0]:
+                network._devices["b"] = scanner.Device(
+                    key="b", device_id="b", name="B", ip="127.0.0.2"
+                )
+
+        network._merge_registry_sources = merge
+        network._merge_entity_sources = lambda: None
+        network._merge_optional_discovery_sources = lambda: None
+        network._tcp_status = lambda *args: asyncio.sleep(0, result="open")
+        return network, phase, events
+
+    async def test_first_sample_is_silent_then_new_stable_device_is_edge_triggered(self):
+        network, phase, events = self.make_scanner()
+        await network.scan(ports=[80])
+        self.assertEqual(events, [])
+        phase[0] = 1
+        await network.scan(ports=[80])
+        self.assertEqual(events, [(scanner.EVENT_NEW_DEVICE, {"count": 1})])
+        await network.scan(ports=[80])
+        self.assertEqual(events, [(scanner.EVENT_NEW_DEVICE, {"count": 1})])
+
+    async def test_restored_full_baseline_dedupes_and_policy_change_is_silent(self):
+        class History:
+            event_baseline = staticmethod(
+                lambda: (frozenset({"device:a"}), ((80,), 0.7, 16, False))
+            )
+
+            async def async_append(self, snapshot):
+                return "saved"
+
+        history = History()
+        network, phase, events = self.make_scanner(history)
+        await network.scan(ports=[80])
+        self.assertEqual(events, [])
+        phase[0] = 1
+        await network.scan(ports=[443])
+        self.assertEqual(events, [])
+        await network.scan(ports=[443])
+        self.assertEqual(events, [])

@@ -34,6 +34,7 @@ from .websocket_api import SCAN_FIELDS, async_register_commands
 _LOGGER = logging.getLogger(__name__)
 DATA_LIFECYCLE_LOCK = "ha_network_map_lifecycle_lock"
 DATA_FRONTEND_CLEANUP_PENDING = "_frontend_cleanup_pending"
+PLATFORMS = ["sensor", "button"]
 
 
 def _lifecycle_lock(hass: HomeAssistant) -> asyncio.Lock:
@@ -68,6 +69,8 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     if not bucket.get(DATA_PANEL_REGISTERED):
         bucket[DATA_PANEL_REGISTERED] = await async_register_panel(hass)
 
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
     async def _handle_scan(call: ServiceCall) -> None:
         """Service callback — trigger a server-side scan."""
         scanner: NetworkScanner = hass.data[DOMAIN][DATA_SCANNER]
@@ -87,6 +90,8 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the config entry."""
     async with _lifecycle_lock(hass):
+        if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+            return False
         hass.services.async_remove(DOMAIN, "scan")
         bucket = hass.data.get(DOMAIN, {})
         scanner = bucket.pop(DATA_SCANNER, None)

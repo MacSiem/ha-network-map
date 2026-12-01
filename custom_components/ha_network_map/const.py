@@ -23,3 +23,7 @@ DATA_SCANNER = "scanner"
 DATA_FRONTEND_REGISTERED = "_frontend_registered"
 DATA_PANEL_REGISTERED = "_panel_registered"
 DATA_WS_REGISTERED = "_ws_registered"
+
+# Native observability is passive until an administrator explicitly starts the
+# existing scan action.  The event deliberately contains only a count.
+EVENT_NEW_DEVICE = f"{DOMAIN}_new_device"
