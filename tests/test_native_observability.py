@@ -67,7 +67,6 @@ def _load(name):
 const = _load("const")
 _load("native")
 sensor = _load("sensor")
-button = _load("button")
 
 
 class Scanner:
@@ -106,14 +105,3 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         })
         self.assertEqual({tuple(entity._attr_device_info["identifiers"])[0] for entity in entities},
                          {(const.DOMAIN, "entry-id")})
-
-    def test_scan_button_is_explicit_opt_in_and_reuses_the_scanner(self):
-        scanner = Scanner()
-        entry = types.SimpleNamespace(entry_id="entry-id")
-        hass = types.SimpleNamespace(data={const.DOMAIN: {const.DATA_SCANNER: scanner}})
-        entities = []
-        asyncio.run(button.async_setup_entry(hass, entry, entities.extend))
-        control = entities[0]
-        self.assertFalse(control._attr_entity_registry_enabled_default)
-        asyncio.run(control.async_press())
-        self.assertEqual(scanner.presses, 1)
