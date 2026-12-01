@@ -80,9 +80,13 @@ class TimestampOrder(unittest.TestCase):
         self.assertEqual([row['id'] for row in retained],[fraction['id'],whole['id']])
     def test_default_comparison_selects_previous_instant_across_fraction_boundary(self):
         import ast
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return NOW if tz is None else NOW.astimezone(tz)
         path=Path(__file__).parents[1]/'custom_components/ha_network_map/scan_history_store.py'
         tree=ast.parse(path.read_text());nodes=[node for node in tree.body if isinstance(node,ast.ClassDef) and node.name=='ScanHistory']
-        namespace={'datetime':datetime,'timezone':timezone,'retain':history.retain,'metadata':history.metadata,'compare_snapshots':history.compare_snapshots,'deepcopy':deepcopy,'_utc':history._utc}
+        namespace={'datetime':FrozenDateTime,'timezone':timezone,'retain':history.retain,'metadata':history.metadata,'compare_snapshots':history.compare_snapshots,'deepcopy':deepcopy,'_utc':history._utc}
         exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),'exec'),namespace)
         cls=namespace['ScanHistory'];instance=cls.__new__(cls);instance._closed=False;instance._status='ready'
         whole=scan(at=NOW);fraction=scan(at=NOW+timedelta(microseconds=500000));instance._snapshots=[fraction,whole]
