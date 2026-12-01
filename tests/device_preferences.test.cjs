@@ -108,3 +108,31 @@ test('binding from device details survives a changed address and ordinary reload
     assert.equal(reloaded.devices[0].binding, null);
   } finally { dom.window.close(); }
 });
+
+test('address classes filter mixed devices, keep selection and persist without scans', () => {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8'));
+    const card = dom.window.document.createElement('ha-network-map'); dom.window.document.body.append(card);
+    const calls = [];
+    card._hass = { user: { is_admin: false }, states: {}, callWS: async c => { calls.push(c); return { devices: [] }; } };
+    card._integrationDevices = [
+      { key: 'ip', device_id: 'ip', name: 'IP', ip: '192.0.2.1', mac: '02:00:00:00:00:01', entity_ids: ['sensor.ip'] },
+      { key: 'mac', device_id: 'mac', name: 'MAC', mac: '02:00:00:00:00:02' },
+      { key: 'other', device_id: 'other', name: 'Bluetooth', kind: 'bluetooth' }
+    ];
+    card._buildDeviceList(); card.selectedDevice = card.devices[0]; card._doRender();
+    const select = card.shadowRoot.querySelector('#addressFilter'); select.focus(); select.value = 'mac_only';
+    select.dispatchEvent(new dom.window.Event('change'));
+    assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['MAC']);
+    assert.equal(card.selectedDevice.device_id, 'ip');
+    assert.equal(card.shadowRoot.activeElement.id, 'addressFilter');
+    assert.match(card.shadowRoot.querySelector('#openEntity').outerHTML, /sensor.ip/);
+    assert.match(card.shadowRoot.querySelector('#addressFilter').textContent, /MAC without IP/);
+    assert.equal(calls.length, 0);
+    const restored = dom.window.document.createElement('ha-network-map'); restored._loadViewPrefs();
+    assert.equal(restored._addressFilter, 'mac_only');
+    card._addressFilter = 'no_address'; card._filterSort(); assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['Bluetooth']);
+    card._addressFilter = 'ip'; card._filterSort(); assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['IP']);
+  } finally { dom.window.close(); }
+});
