@@ -108,3 +108,58 @@ test('binding from device details survives a changed address and ordinary reload
     assert.equal(reloaded.devices[0].binding, null);
   } finally { dom.window.close(); }
 });
+
+test('address classes filter mixed devices, keep selection and persist without scans', () => {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8'));
+    const card = dom.window.document.createElement('ha-network-map'); dom.window.document.body.append(card);
+    const calls = [];
+    card._hass = { user: { is_admin: false }, states: {}, callWS: async c => { calls.push(c); return { devices: [] }; } };
+    card._integrationDevices = [
+      { key: 'ip', device_id: 'ip', name: 'IP', ip: '192.0.2.1', mac: '02:00:00:00:00:01', entity_ids: ['sensor.ip'] },
+      { key: 'mac', device_id: 'mac', name: 'MAC', mac: '02:00:00:00:00:02' },
+      { key: 'other', device_id: 'other', name: 'Bluetooth', kind: 'bluetooth' }
+    ];
+    card._buildDeviceList(); card.selectedDevice = card.devices[0]; card._doRender();
+    const select = card.shadowRoot.querySelector('#addressFilter'); select.focus(); select.value = 'mac_only';
+    select.dispatchEvent(new dom.window.Event('change'));
+    assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['MAC']);
+    assert.equal(card.selectedDevice.device_id, 'ip');
+    assert.equal(card.shadowRoot.activeElement.id, 'addressFilter');
+    assert.match(card.shadowRoot.querySelector('#openEntity').outerHTML, /sensor.ip/);
+    assert.match(card.shadowRoot.querySelector('#addressFilter').textContent, /MAC without IP/);
+    assert.equal(calls.length, 0);
+    const restored = dom.window.document.createElement('ha-network-map'); restored._loadViewPrefs();
+    assert.equal(restored._addressFilter, 'mac_only');
+    card._addressFilter = 'no_address'; card._filterSort(); assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['Bluetooth']);
+    card._addressFilter = 'ip'; card._filterSort(); assert.deepEqual(Array.from(card.filteredDevices, d => d.name), ['IP']);
+  } finally { dom.window.close(); }
+});
+
+test('compact editor persists boolean and updates card in place; old config and default tab stay compatible', () => {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8'));
+    const card = dom.window.document.createElement('ha-network-map'); dom.window.document.body.append(card);
+    card.setConfig({ title: 'Old', default_tab: 'topology' });
+    assert.equal(card.activeTab, 'topology');
+    card._hass = { user: { is_admin: false }, states: {} }; card._doRender();
+    const element = card.shadowRoot.querySelector('.card');
+    assert.equal(element.classList.contains('compact'), false);
+    const editor = dom.window.document.createElement('ha-network-map-editor');
+    editor.hass = { language: 'pl' }; editor.setConfig({ title: 'Old', default_tab: 'topology' });
+    const checkbox = editor.shadowRoot.querySelector('#cf_compact');
+    assert.equal(checkbox.checked, false); assert.match(checkbox.parentElement.textContent, /Kompaktowe/);
+    let saved; editor.addEventListener('config-changed', e => { saved = e.detail.config; card.setConfig(saved); });
+    checkbox.checked = true; checkbox.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(saved.compact, true); assert.equal(saved.default_tab, 'topology');
+    assert.equal(card.shadowRoot.querySelector('.card'), element); assert.ok(element.classList.contains('compact'));
+    checkbox.checked = false; checkbox.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(saved.compact, false); assert.equal(element.classList.contains('compact'), false);
+    card._firstHassRender = true; card.activeTab = 'devices'; card.setConfig({ default_tab: 'topology', compact: true });
+    assert.equal(card.activeTab, 'devices'); card._doRender(); assert.ok(card.shadowRoot.querySelector('.card.compact'));
+    const invalid = dom.window.document.createElement('ha-network-map'); invalid.setConfig({ default_tab: 'invalid' }); assert.equal(invalid.activeTab, 'devices');
+    editor.hass = { language: 'en' }; assert.match(editor.shadowRoot.querySelector('label[for="cf_compact"]').textContent, /Compact spacing/);
+  } finally { dom.window.close(); }
+});
