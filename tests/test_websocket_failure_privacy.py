@@ -17,7 +17,7 @@ def handler(name, scanner):
     node.decorator_list = []
     future = ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0)
     module = ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[]))
-    namespace = {'_scanner': lambda hass: scanner, '_LOGGER': LOGGER}
+    namespace = {'_scanner': lambda hass: scanner, '_LOGGER': LOGGER, '_refresh_interval': lambda hass: 5}
     exec(compile(module, str(SOURCE), 'exec'), namespace)
     return namespace[name]
 
@@ -42,7 +42,7 @@ class WebsocketFailurePrivacy(unittest.IsolatedAsyncioTestCase):
 
     async def test_success_returns_scanner_result_without_a_warning(self):
         for name, method, result, expected, message in (
-            ('_ws_list', 'list_devices', [], {'devices': []}, {'id': 17, 'include_non_network': False}),
+            ('_ws_list', 'list_devices', [], {'devices': [], 'refresh_interval': 5}, {'id': 17, 'include_non_network': False}),
             ('_ws_scan', 'scan', {'queued': True}, {'queued': True}, {'id': 18, 'timeout': 1, 'max_concurrent': 2, 'include_public_ips': False}),
         ):
             with self.subTest(handler=name):

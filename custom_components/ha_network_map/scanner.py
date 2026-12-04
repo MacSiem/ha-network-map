@@ -137,9 +137,11 @@ def _ip_from_url(value: str | None) -> str | None:
 class NetworkScanner:
     """Read HA's view of the network; optionally probe TCP reachability."""
 
-    def __init__(self, hass: HomeAssistant, *, history=None) -> None:
+    def __init__(self, hass: HomeAssistant, *, history=None, hidden=None) -> None:
         self.hass = hass
         self._history = history
+        # Administrator-managed hidden devices (HiddenDevices); None = none hidden.
+        self._hidden = hidden
         self._closed = False
         self._history_status = "not_configured"
         self._discovery_reasons: list[str] = []
@@ -154,12 +156,16 @@ class NetworkScanner:
 
     # ---------------------------------------------------------- public API
 
-    async def list_devices(self, include_non_network: bool = False) -> list[dict[str, Any]]:
+    async def list_devices(
+        self, include_non_network: bool = False, include_hidden: bool = False
+    ) -> list[dict[str, Any]]:
         """Return the current device map.
 
         Reads every HA-known source (registry, entities, optional
         zeroconf / dhcp) without touching the network. Returns whatever
         reachability info is cached from the most recent ``scan``.
+        Hidden devices are left out unless ``include_hidden`` is set (an
+        administrator managing them); those rows then carry ``hidden``.
         """
         previous = self._devices
         self._devices = {}
@@ -173,10 +179,25 @@ class NetworkScanner:
             if old and old.ip == device.ip:
                 device.reachable = old.reachable
                 device.open_ports = old.open_ports.copy()
-        return sorted(
-            (d.to_dict() for d in self._devices.values() if d.ip or d.mac or (include_non_network and d.kind != "service")),
-            key=lambda r: (r.get("ip") or "zzz", r.get("name") or ""),
-        )
+        rows = []
+        for d in self._devices.values():
+            if not (d.ip or d.mac or (include_non_network and d.kind != "service")):
+                continue
+            row = d.to_dict()
+            hidden = self._is_hidden(row)
+            if hidden and not include_hidden:
+                continue
+            if include_hidden:
+                row["hidden"] = hidden
+            rows.append(row)
+        return sorted(rows, key=lambda r: (r.get("ip") or "zzz", r.get("name") or ""))
+
+    def _is_hidden(self, row: dict[str, Any]) -> bool:
+        return self._hidden is not None and self._hidden.is_hidden(row)
+
+    def hidden_changed(self) -> None:
+        """Refresh count entities after an administrator hid or showed a device."""
+        self._notify_listeners()
 
     async def scan(
         self,
@@ -374,12 +395,17 @@ class NetworkScanner:
         self._event_baseline = identities, fingerprint
 
     def get_status(self) -> dict[str, Any]:
-        reachable = sum(1 for d in self._devices.values() if d.reachable is True)
-        unreachable = sum(1 for d in self._devices.values() if d.reachable is False)
-        with_ip = sum(1 for d in self._devices.values() if d.ip)
+        # Counts (and the sensors built on them) leave hidden devices out.
+        visible = [
+            d for d in self._devices.values()
+            if not self._is_hidden({"device_id": d.device_id, "mac": d.mac, "key": d.key})
+        ]
+        reachable = sum(1 for d in visible if d.reachable is True)
+        unreachable = sum(1 for d in visible if d.reachable is False)
+        with_ip = sum(1 for d in visible if d.ip)
         return {
             "history_status": self._history_status,
-            "device_count": len(self._devices),
+            "device_count": len(visible),
             "with_ip": with_ip,
             "reachable": reachable,
             "unreachable": unreachable,

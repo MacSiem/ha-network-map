@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.3.1 (Unreleased)
+
+- Live updates no longer redraw the whole map: unchanged data leaves the card untouched, and changed devices update only their part, keeping scroll position, focus, typed search text, open rows and the selected device.
+- A running scan now keeps the current map visible underneath its progress overlay.
+- Devices hidden by an administrator are saved in Home Assistant and hidden for every user, browser and the device count sensors. Administrators can show them again with **Show hidden**; hidden choices from an administrator's browser move into Home Assistant automatically. Other users can still hide devices in their own browser.
+- New integration option: device list refresh interval (5–600 seconds, default 5). Changes apply without restarting Home Assistant.
+- Entity, option and scan service names are translated into Polish; entity IDs are unchanged.
+- The card no longer depends on a browser feature missing before Safari 15.4 (older iPhones, iPads and companion-app web views), is listed only once in the card picker and checks the dark theme only when the Home Assistant theme changes.
+- On narrow cards and phones, text wraps between words and status badges stay on one line; narrow layout also follows the card width in dashboard sections.
+- Polish label for the optional support link.
+
 ## 5.3.0 (2026-12-01)
 
 - Add passive device, online, offline and last successful scan sensors; values remain unknown until a completed scan.

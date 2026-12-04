@@ -1,12 +1,13 @@
 """WebSocket API for the Network Map integration.
 
-Exposes three commands consumed by the bundled Lovelace card — two open
-read commands (``list_devices``, ``status``) and one admin-only command
-(``scan``, which actively probes the network):
+Exposes the commands consumed by the bundled Lovelace card — open read
+commands (``list_devices``, ``status``) and admin-only commands (``scan``,
+which actively probes the network, history reads and ``set_device_hidden``):
 
-* ``ha_network_map/list_devices`` – return the current device map (no probe)
-* ``ha_network_map/scan``          – probe TCP reachability from the HA host
-* ``ha_network_map/status``        – last-scan timestamps + counts
+* ``ha_network_map/list_devices``      – return the current device map (no probe)
+* ``ha_network_map/scan``              – probe TCP reachability from the HA host
+* ``ha_network_map/status``            – last-scan timestamps + counts
+* ``ha_network_map/set_device_hidden`` – hide or show a device for every user
 """
 
 from __future__ import annotations
@@ -20,11 +21,15 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    DATA_HIDDEN,
+    DATA_REFRESH_INTERVAL,
     DATA_SCANNER,
     DEFAULT_MAX_CONCURRENT_PROBES,
     DEFAULT_PROBE_TIMEOUT_SECONDS,
+    DEFAULT_REFRESH_INTERVAL_SECONDS,
     DOMAIN,
 )
+from .hidden_devices import MAX_DEVICE_ID_LENGTH
 from .scanner import NetworkScanner
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,11 +51,21 @@ def _scanner(hass: HomeAssistant) -> NetworkScanner:
     return hass.data[DOMAIN][DATA_SCANNER]
 
 
+def _refresh_interval(hass: HomeAssistant) -> int:
+    """Current card re-read interval from the options (applied without restart)."""
+    return hass.data.get(DOMAIN, {}).get(DATA_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL_SECONDS)
+
+
 @websocket_api.websocket_command(
-    {vol.Required("type"): "ha_network_map/list_devices", vol.Optional("include_non_network", default=False): bool}
+    {
+        vol.Required("type"): "ha_network_map/list_devices",
+        vol.Optional("include_non_network", default=False): bool,
+        vol.Optional("include_hidden", default=False): bool,
+    }
 )
 # Read-only: open to every logged-in user so the card renders for non-admins.
-# scan stays admin-only — it actively probes the network.
+# scan stays admin-only — it actively probes the network. Only an
+# administrator may ask for hidden devices (to manage them).
 @websocket_api.async_response
 async def _ws_list(
     hass: HomeAssistant,
@@ -58,13 +73,53 @@ async def _ws_list(
     msg: dict[str, Any],
 ) -> None:
     """Return the device map without touching the network."""
+    include_hidden = msg.get("include_hidden", False)
+    if include_hidden and not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administrator permission is required")
+        return
     try:
-        devices = await _scanner(hass).list_devices(include_non_network=msg["include_non_network"])
+        devices = await _scanner(hass).list_devices(
+            include_non_network=msg["include_non_network"], include_hidden=include_hidden
+        )
     except Exception:  # pragma: no cover - defensive
         _LOGGER.warning("Device list read failed")
         connection.send_error(msg["id"], "list_failed", "Device list read failed")
         return
-    connection.send_result(msg["id"], {"devices": devices})
+    connection.send_result(msg["id"], {"devices": devices, "refresh_interval": _refresh_interval(hass)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ha_network_map/set_device_hidden",
+        vol.Required("device"): vol.All(str, vol.Length(min=1, max=MAX_DEVICE_ID_LENGTH)),
+        vol.Required("hidden"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_set_hidden(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Hide or show one device for every user; persisted in Home Assistant."""
+    bucket = hass.data.get(DOMAIN, {})
+    hidden = bucket.get(DATA_HIDDEN)
+    if hidden is None:
+        connection.send_error(msg["id"], "hidden_unavailable", "Hidden devices are not loaded")
+        return
+    try:
+        changed = await hidden.async_set(msg["device"], msg["hidden"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_device", "Invalid device")
+        return
+    except Exception:  # pragma: no cover - defensive
+        _LOGGER.warning("Hidden device save failed")
+        connection.send_error(msg["id"], "save_failed", "Hidden device save failed")
+        return
+    if changed and (scanner := bucket.get(DATA_SCANNER)) is not None:
+        scanner.hidden_changed()
+    connection.send_result(msg["id"], {"device": msg["device"], "hidden": msg["hidden"]})
 
 
 @websocket_api.websocket_command(
@@ -138,5 +193,5 @@ async def _ws_compare(hass,connection,msg):
 
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register every websocket command exported by this module."""
-    for handler in (_ws_list, _ws_scan, _ws_status, _ws_history, _ws_compare):
+    for handler in (_ws_list, _ws_scan, _ws_status, _ws_history, _ws_compare, _ws_set_hidden):
         websocket_api.async_register_command(hass, handler)

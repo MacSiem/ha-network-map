@@ -16,7 +16,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
 class NetworkMapScanButton(NetworkMapNativeEntity, ButtonEntity):
     """Forward the original caller to the existing admin-guarded service."""
 
-    _attr_name = "Scan network"
+    _attr_translation_key = "scan"
     _attr_icon = "mdi:lan-connect"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False

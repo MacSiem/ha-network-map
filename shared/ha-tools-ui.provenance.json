@@ -1,13 +1,13 @@
 {
   "canonical_source": "shared/ha-tools-ui.js",
-  "canonical_source_sha256": "029c06206e55abad9aa09dfcf65bb13027ec24ce6a0bfacc45a938891b27254e",
+  "canonical_source_sha256": "2c39772dd10de708e6c133b3bfaa4b3466b3298d85989df762ebfdcf249aa3a7",
   "upstream_read_only_source": "/Volumes/Samsung_SSD/dev/repos/ha-config-auditor/shared/ha-tools-ui.js",
   "runtime": "custom_components/ha_network_map/www/ha-network-map.js",
-  "factory_bytes_sha256": "6f65fa30f5683c1169f65b1ae63f919d0d9d69af3f7928da6848eff9c932cc31",
+  "factory_bytes_sha256": "4e196e8202f02b07db87fd0a5dbf04da9818622450d490f2213f16af27e0a8a2",
   "runtime_factory_start_byte": 246,
-  "runtime_factory_end_byte_exclusive": 2235,
+  "runtime_factory_end_byte_exclusive": 2258,
   "source_factory_start_byte": 0,
-  "source_factory_end_byte_exclusive": 1989,
+  "source_factory_end_byte_exclusive": 2012,
   "export_excluded": "CommonJS test export is excluded from IIFE runtime",
   "global_api": false,
   "maintenance": "Refresh canonical source and verbatim runtime factory together; update this provenance. Owner verifies exact slice equality and whole canonical source SHA."

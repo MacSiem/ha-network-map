@@ -10,7 +10,7 @@ function createUiV3({ language = 'en' } = {}) {
     no_data: ['No data', 'Brak danych', '∅'],
   };
   const status = (value) => {
-    const code = typeof value === 'string' && Object.hasOwn(states, value) ? value : 'not_checked';
+    const code = typeof value === 'string' && Object.prototype.hasOwnProperty.call(states, value) ? value : 'not_checked';
     const row = states[code];
     return { code, label: row[pl ? 1 : 0], icon: row[2], countsAsSuccess: code === 'success' };
   };

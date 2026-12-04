@@ -1,8 +1,8 @@
-/* HA Tools split — ha-network-map v5.3.0 (2026-12-01) — single-tool standalone repo */
+/* HA Tools split — ha-network-map v5.3.1 (2026-12-05) — single-tool standalone repo */
 (function() {
 'use strict';
 
-// BEGIN canonical W4 factory: shared/ha-tools-ui.js SHA256 029c06206e55abad9aa09dfcf65bb13027ec24ce6a0bfacc45a938891b27254e
+// BEGIN canonical W4 factory: shared/ha-tools-ui.js SHA256 2c39772dd10de708e6c133b3bfaa4b3466b3298d85989df762ebfdcf249aa3a7
 // HA Tools v3: vendored inside each consumer's own closure, never a window API.
 function createUiV3({ language = 'en' } = {}) {
   const pl = String(language).startsWith('pl');
@@ -15,7 +15,7 @@ function createUiV3({ language = 'en' } = {}) {
     no_data: ['No data', 'Brak danych', '∅'],
   };
   const status = (value) => {
-    const code = typeof value === 'string' && Object.hasOwn(states, value) ? value : 'not_checked';
+    const code = typeof value === 'string' && Object.prototype.hasOwnProperty.call(states, value) ? value : 'not_checked';
     const row = states[code];
     return { code, label: row[pl ? 1 : 0], icon: row[2], countsAsSuccess: code === 'success' };
   };
@@ -45,6 +45,41 @@ function createUiV3({ language = 'en' } = {}) {
 const _asText = (s) => String(s ?? '');
 const _escBase = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const _esc = (s) => _escBase(_asText(s));
+// Object.hasOwn is missing in older Safari and companion-app WebViews.
+const _hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+// Background refreshes patch only changed segments, so rebinding must replace,
+// never stack, a handler on an element that survived the patch.
+function _nmOn(el, type, fn) {
+  if (!el) return;
+  const handlers = el.__nmHandlers || (el.__nmHandlers = {});
+  if (handlers[type]) el.removeEventListener(type, handlers[type]);
+  handlers[type] = fn;
+  el.addEventListener(type, fn);
+}
+// Inner scroll containers of replaced segments get their offsets back
+// synchronously (before paint), matched by id or by tag + class in the segment.
+function _nmScrollSnapshot(root) {
+  const saved = [];
+  if (!root?.querySelectorAll) return saved;
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (!(el.scrollTop > 0 || el.scrollLeft > 0)) continue;
+    const seg = el.closest?.('[data-nm-seg]')?.getAttribute('data-nm-seg') || '';
+    saved.push({ seg, id: el.id || '', tag: el.tagName, cls: el.getAttribute('class') || '', top: el.scrollTop, left: el.scrollLeft });
+  }
+  return saved;
+}
+function _nmRestoreScroll(shadowRoot, saved) {
+  for (const item of saved || []) {
+    const scope = item.seg ? Array.from(shadowRoot.querySelectorAll('[data-nm-seg]')).find(el => el.getAttribute('data-nm-seg') === item.seg) : null;
+    const el = item.id ? shadowRoot.getElementById(item.id)
+      : scope ? [scope, ...scope.querySelectorAll('*')].find(c => c.tagName === item.tag && (c.getAttribute('class') || '') === item.cls) : null;
+    if (!el) continue;
+    if (el.scrollTop !== item.top) el.scrollTop = item.top;
+    if (el.scrollLeft !== item.left) el.scrollLeft = item.left;
+  }
+}
+// Mark a segment's single root element so _doRender can patch it in place.
+const _nmSeg = (key, html) => html ? html.replace(/^<([a-z][a-z0-9]*)/i, '<$1 data-nm-seg="' + key + '"') : '';
 const SUPPORT_DISMISSED_KEY = 'ha-network-map-support-dismissed';
 const supportDismissed = () => { try { return localStorage.getItem(SUPPORT_DISMISSED_KEY) === '1'; } catch (_) { return false; } };
 const ownDonateFooter = (label, dismissLabel) => `<section class="donate-section" data-source="own-card" style="margin:8px 0 0;padding:4px 0;background:none;border:0;box-shadow:none;min-height:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-direction:row;justify-content:flex-start;text-align:left"><a href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--secondary-text-color,#64748b);font-weight:400;text-decoration:underline">${_esc(label)}</a><button type="button" class="support-dismiss" aria-label="${_esc(dismissLabel)}" style="margin-left:auto;padding:2px 6px;min-height:0;line-height:1;border:0;background:none;color:var(--secondary-text-color,#64748b);cursor:pointer">×</button></section>`;
@@ -475,7 +510,7 @@ pre {
 .warn-domain  { color: var(--bento-warning); }
 .log-msg {
   color: var(--bento-text-secondary); flex-basis: 100%;
-  word-break: break-word; overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: pre-wrap; min-width: 0; line-height: 1.55;
 }
 
@@ -571,14 +606,16 @@ function _bindFamilyNavigation(card, restoreFocus=null) {
       _bindFamilyNavigation(card);
     });
   }
-  label.firstElementChild.textContent=card._lang==='pl'?'Zakładka':'Tab';
+  // Write only real changes: this runs on every render, including skipped ones.
+  const pickerLabel=card._lang==='pl'?'Zakładka':'Tab';
+  if(label.firstElementChild.textContent!==pickerLabel)label.firstElementChild.textContent=pickerLabel;
   const select=label.querySelector('select');
   const buttons=Array.from(nav.querySelectorAll('button['+FAMILY_ATTR+']')).filter(button=>!button.hidden&&!button.disabled);
   const options=Array.from(select.options);
   if(options.length!==buttons.length||buttons.some((button,index)=>options[index]?.value!==button.getAttribute(FAMILY_ATTR))) {
     select.replaceChildren(...buttons.map(button=>{const option=card.ownerDocument.createElement('option');option.value=button.getAttribute(FAMILY_ATTR);return option;}));
   }
-  buttons.forEach((button,index)=>{select.options[index].textContent=button.getAttribute('aria-label')||button.textContent.trim();});
+  buttons.forEach((button,index)=>{const text=button.getAttribute('aria-label')||button.textContent.trim();if(select.options[index].textContent!==text)select.options[index].textContent=text;});
   const selected=buttons.find(button=>button.classList.contains(FAMILY_ACTIVE));select.value=selected?.getAttribute(FAMILY_ATTR)||'';
   const target=nav.parentElement;
   const applyWidth=width=>{
@@ -587,7 +624,7 @@ function _bindFamilyNavigation(card, restoreFocus=null) {
     const style=getComputedStyle(currentNav);
     const available=width-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0)-(parseFloat(style.borderLeftWidth)||0)-(parseFloat(style.borderRightWidth)||0);
     const narrow=available>0&&available<280,fromTab=currentNav.contains(active),fromPicker=active===input;
-    currentNav.hidden=narrow;currentLabel.hidden=!narrow;
+    if(currentNav.hidden!==narrow)currentNav.hidden=narrow;if(currentLabel.hidden!==!narrow)currentLabel.hidden=!narrow;
     if(narrow&&fromTab)input.focus({preventScroll:true});
     else if(!narrow&&fromPicker)currentNav.querySelector('button.'+FAMILY_ACTIVE)?.focus({preventScroll:true});
   };
@@ -608,7 +645,7 @@ function _bindFamilyNavigation(card, restoreFocus=null) {
     }
   }
   // Without ResizeObserver neither control is hidden, so do not transfer its focus.
-  if(typeof ResizeObserver!=='function') { nav.hidden=false;label.hidden=false; }
+  if(typeof ResizeObserver!=='function') { if(nav.hidden)nav.hidden=false;if(label.hidden)label.hidden=false; }
   else applyWidth(card._familyNavWidth||900);
   if(restoreFocus) {
     const button=buttons.find(item=>item.getAttribute(FAMILY_ATTR)===restoreFocus.tab)||selected;
@@ -761,21 +798,21 @@ const _FAMILY_RECORD_CSS = `
 .card.compact .pg {margin-top:8px;padding:6px 0;}
 .card.compact .tree-group {margin-bottom:4px;}
 /* Rendered children are replaced on data updates; keep scroll anchoring on stable ancestors. */
-.card {overflow-wrap:anywhere;overflow-anchor:none;}
+.card {overflow-wrap:break-word;overflow-anchor:none;container:nm-card / inline-size;}
 .tw {max-width:100%;}
 .ht-device-layout {min-width:0;max-width:100%;}
 .ht-device-layout [hidden] {display:none !important;}
 .ht-record-sorts {display:flex;flex-wrap:wrap;gap:8px;margin-block:8px;}
-.ht-record-sorts button {white-space:normal;overflow-wrap:anywhere;padding:8px !important;}
+.ht-record-sorts button {white-space:normal;overflow-wrap:break-word;padding:8px !important;}
 .ht-device-records > details {min-width:0;padding:8px 0;border-bottom:1px solid var(--bento-border);}
-.ht-device-records summary {cursor:pointer;min-height:44px;padding:8px;overflow-wrap:anywhere;white-space:normal;}
-.ht-device-records summary strong,.ht-device-records summary > span {display:block;min-width:0;overflow-wrap:anywhere;}
+.ht-device-records summary {cursor:pointer;min-height:44px;padding:8px;overflow-wrap:break-word;white-space:normal;}
+.ht-device-records summary strong,.ht-device-records summary > span {display:block;min-width:0;overflow-wrap:break-word;}
 .ht-device-records summary > span {margin-top:4px;}
 .ht-device-records .record-fields {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:8px;}
 .ht-device-records dt {font-size:12px;color:var(--bento-text-secondary);margin-top:8px;}
-.ht-device-records dd {margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere;}
+.ht-device-records dd {margin:0;min-width:0;white-space:normal;overflow-wrap:break-word;}
 .ht-device-records .device-detail-button {white-space:normal;text-align:start;max-width:100%;}
-.ht-device-records .dn {white-space:normal;overflow-wrap:anywhere;}
+.ht-device-records .dn {white-space:normal;overflow-wrap:break-word;}
 `;
 
 const _FAMILY_CONTROL_CSS = `
@@ -784,7 +821,7 @@ const _FAMILY_CONTROL_CSS = `
 :host input:not([type=checkbox]):not([type=radio]),:host select,:host textarea {
   box-sizing:border-box;min-height:44px !important;min-width:44px !important;max-width:100%;flex-shrink:0;
 }
-:host button,:host summary,:host a[href] { white-space:normal !important;overflow-wrap:anywhere; }
+:host button,:host summary,:host a[href] { white-space:normal !important;overflow-wrap:break-word; }
 :host a[href] { display:inline-flex;align-items:center; }
 :host label:has(input[type=checkbox]) { min-height:44px !important;min-width:44px;display:flex;align-items:center;gap:8px;cursor:pointer; }
 :host input[type=checkbox] { width:18px !important;height:18px !important;min-width:18px !important;min-height:18px !important;flex:none; }
@@ -796,7 +833,7 @@ const _FAMILY_CONTROL_CSS = `
 .ht-tab-picker select { width:100%;font:inherit;color:var(--primary-text-color,inherit);background:var(--card-background-color,transparent);padding:8px;border:1px solid var(--divider-color,#aaa);border-radius:8px; }
 .ht-tab-picker[hidden],.tabs[hidden],.det-tabs[hidden] { display:none !important; }
 .tabs,.det-tabs { display:flex;box-sizing:border-box;flex-wrap:wrap !important;overflow:visible !important;min-width:0;max-width:100%; }
-:host .tabs button,:host .det-tabs button { min-height:44px !important;min-width:44px !important;white-space:normal !important;overflow-wrap:anywhere;flex:1 1 auto; }
+:host .tabs button,:host .det-tabs button { min-height:44px !important;min-width:44px !important;white-space:normal !important;overflow-wrap:break-word;flex:1 1 auto; }
 `;
 
 // Values remain owned by the existing input/config handlers; retain only focus/caret.
@@ -912,6 +949,9 @@ class HaNetworkMap extends HTMLElement {
         details: 'Details', bind: 'Bind', unbind: 'Unbind', close: 'Close',
         category: 'Category', status: 'Status', lastSeen: 'Last Seen',
         showOtherDevices: 'Show devices without MAC/IP', hideDevice: 'Hide device', showDevice: 'Show device', showHidden: 'Show hidden',
+        hiddenSharedHint: 'Hiding is saved in Home Assistant and applies to all users and to the device count sensors.',
+        hiddenLocalHint: 'Hiding applies only in this browser. An administrator can hide a device for everyone.',
+        hiddenSaveFailed: 'The hidden device choice could not be saved. Try again.',
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
         entity: 'Entity', scanned: 'Last scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
@@ -947,6 +987,9 @@ class HaNetworkMap extends HTMLElement {
         details: 'Szczegóły', bind: 'Powiąż', unbind: 'Rozpowiąż', close: 'Zamknij',
         category: 'Kategoria', status: 'Stan', lastSeen: 'Ostatnio widoczne',
         showOtherDevices: 'Pokaż urządzenia bez MAC/IP', hideDevice: 'Ukryj urządzenie', showDevice: 'Pokaż urządzenie', showHidden: 'Pokaż ukryte',
+        hiddenSharedHint: 'Ukrycie jest zapisane w Home Assistant i dotyczy wszystkich użytkowników oraz czujników liczby urządzeń.',
+        hiddenLocalHint: 'Ukrycie działa tylko w tej przeglądarce. Administrator może ukryć urządzenie dla wszystkich.',
+        hiddenSaveFailed: 'Nie udało się zapisać ukrycia urządzenia. Spróbuj ponownie.',
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
         entity: 'Encja', scanned: 'Ostatni skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
@@ -970,9 +1013,15 @@ class HaNetworkMap extends HTMLElement {
     this._lastHtml = '';
   }
 
-  set hass(hass) {
+  _applyTheme(hass) {
+    // Reads computed CSS, so it runs only on connect and when HA hands over a
+    // new themes object (or selected theme); ordinary state pushes reuse both.
+    this._themeApplied = this.isConnected;
+    this._themeRef = hass?.themes;
+    this._selectedThemeRef = hass?.selectedTheme;
     try {
-      var _bg = (getComputedStyle(this).getPropertyValue('--card-background-color') || getComputedStyle(this).getPropertyValue('--primary-background-color') || '').trim();
+      const style = this.isConnected ? getComputedStyle(this) : null;
+      var _bg = style ? (style.getPropertyValue('--card-background-color') || style.getPropertyValue('--primary-background-color') || '').trim() : '';
       var _d = false;
       if (_bg) {
         var _h, _r, _g, _b, _m;
@@ -982,6 +1031,15 @@ class HaNetworkMap extends HTMLElement {
       } else if (hass && hass.themes) { _d = !!hass.themes.darkMode; }
       this.classList.toggle('bento-dark', _d);
     } catch (e) {}
+  }
+
+  _refreshMs() {
+    // Options flow value from list_devices; 5 s keeps the previous behaviour.
+    return (this._refreshIntervalSeconds || 5) * 1000;
+  }
+
+  set hass(hass) {
+    if (!this._themeApplied || this._themeRef !== hass?.themes || this._selectedThemeRef !== hass?.selectedTheme) this._applyTheme(hass);
     if (!hass) return;
     if (hass?.language) this._lang = hass.language.startsWith('pl') ? 'pl' : 'en';
     const previousComparisonContext = this._comparisonLastContext || this._comparisonContext();
@@ -1023,7 +1081,7 @@ class HaNetworkMap extends HTMLElement {
       this._loadBindings();
       this._loadDevicePrefs();
       this._loadViewPrefs();
-      this._loadDeviceRegistry().then(() => this._reloadFromApi()).then(() => {
+      this._loadDeviceRegistry().then(() => this._reloadFromApi()).then(() => this._migrateHiddenPrefs()).then(() => {
         this._doRender();
       });
       return;
@@ -1043,7 +1101,8 @@ class HaNetworkMap extends HTMLElement {
     if (this._isEditing()) return;
 
     const now = Date.now();
-    if (now - (this._lastRenderTime || 0) < 5000) {
+    const interval = this._refreshMs();
+    if (now - (this._lastRenderTime || 0) < interval) {
       if (!this._renderScheduled) {
         this._renderScheduled = true;
         this._renderTimer = setTimeout(() => {
@@ -1053,7 +1112,7 @@ class HaNetworkMap extends HTMLElement {
           this._buildDeviceList();
           this._doRender();
           this._lastRenderTime = Date.now();
-        }, 5000 - (now - (this._lastRenderTime || 0)));
+        }, interval - (now - (this._lastRenderTime || 0)));
       }
       return;
     }
@@ -1143,11 +1202,11 @@ class HaNetworkMap extends HTMLElement {
       const aliases = this._bindingAliases(device).filter(key => key !== id && this._bindingDevice(key) && this._preferenceId(this._bindingDevice(key)) === id);
       // A persisted null records explicit unbind, including ambiguous aliases
       // which may only become uniquely identifiable after another row disappears.
-      const explicit = Object.hasOwn(this._bindings, id);
+      const explicit = _hasOwn(this._bindings, id);
       const entity = explicit ? this._bindings[id] : aliases.map(key => this._bindings[key]).find(Boolean);
       if (!entity && !explicit) continue;
       if (!explicit) { this._bindings[id] = entity; changed = true; }
-      for (const key of aliases) if (Object.hasOwn(this._bindings, key)) { delete this._bindings[key]; changed = true; }
+      for (const key of aliases) if (_hasOwn(this._bindings, key)) { delete this._bindings[key]; changed = true; }
     }
     if (changed) this._saveBindings();
   }
@@ -1194,6 +1253,26 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _preferenceId(device) { return device.device_id ? `device:${device.device_id}` : device.mac ? `mac:${device.mac.toLowerCase()}` : `key:${device.key}`; }
+
+  async _migrateHiddenPrefs() {
+    // 5.0.20–5.3.0 kept hidden devices only in the browser. An administrator's
+    // flags move into Home Assistant once; a failure keeps them in the browser.
+    if (this._hiddenMigrated || !this._canScan() || !this._hass?.callWS) return;
+    this._hiddenMigrated = true;
+    const ids = Object.keys(this._devicePrefs || {}).filter(id => this._devicePrefs[id]?.hidden === true && /^(device|mac|key):./.test(id));
+    if (!ids.length) return;
+    let moved = 0;
+    for (const id of ids) {
+      try { await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: true }); }
+      catch (_) { break; }
+      const { hidden: _legacy, ...rest } = this._devicePrefs[id];
+      this._devicePrefs[id] = rest;
+      moved++;
+    }
+    if (!moved) return;
+    this._saveDevicePrefs();
+    await this._reloadFromApi();
+  }
 
   _detectDefaultSubnet() {
     // Try to detect subnet from router IP config
@@ -1322,6 +1401,7 @@ class HaNetworkMap extends HTMLElement {
 
   connectedCallback() {
     this._disconnected = false;
+    if (this._hass) this._applyTheme(this._hass);
     _bindFamilyNavigation(this);
     _bindFamilyRecords(this);
     this._bindComparisonConnection();
@@ -1396,7 +1476,7 @@ class HaNetworkMap extends HTMLElement {
       this._refreshTimer = null;
       if (this._disconnected) return;
       if (await this._reloadFromApi()) this._doRender();
-    }, Math.max(0, 5000 - elapsed));
+    }, Math.max(0, this._refreshMs() - elapsed));
   }
 
   _reloadFromApi() {
@@ -1406,20 +1486,27 @@ class HaNetworkMap extends HTMLElement {
     const hass = this._hass;
     const session = this._readSession(hass);
     const includeNonNetwork = this._includeNonNetwork;
+    // Hidden devices are filtered by the integration; only an administrator
+    // managing them asks for the hidden rows.
+    const includeHidden = this._showHidden === true && this._canScan();
     const previous = this._readRequest;
-    if (previous && previous.epoch === this._readEpoch && previous.includeNonNetwork === includeNonNetwork && this._sameReadSession(previous.session, session)) return previous.promise;
-    const request = { epoch: ++this._readEpoch, session, includeNonNetwork };
+    if (previous && previous.epoch === this._readEpoch && previous.includeNonNetwork === includeNonNetwork && previous.includeHidden === includeHidden && this._sameReadSession(previous.session, session)) return previous.promise;
+    const request = { epoch: ++this._readEpoch, session, includeNonNetwork, includeHidden };
     this._readRequest = request;
     this._lastReadAt = Date.now();
     this._readDirty = false;
     clearTimeout(this._refreshTimer);
     this._refreshTimer = null;
-    const current = () => !this._disconnected && request.epoch === this._readEpoch && includeNonNetwork === this._includeNonNetwork && this._sameReadSession(session, this._readSession());
+    const current = () => !this._disconnected && request.epoch === this._readEpoch && includeNonNetwork === this._includeNonNetwork && includeHidden === (this._showHidden === true && this._canScan()) && this._sameReadSession(session, this._readSession());
     request.promise = (async () => {
       try {
-        const res = await hass.callWS({ type: 'ha_network_map/list_devices', include_non_network: includeNonNetwork });
+        const command = { type: 'ha_network_map/list_devices', include_non_network: includeNonNetwork };
+        if (includeHidden) command.include_hidden = true;
+        const res = await hass.callWS(command);
         if (!current()) return false;
         if (!Array.isArray(res?.devices) || res.devices.some(d => !d || typeof d !== 'object' || Array.isArray(d))) throw { code: 'invalid_response' };
+        const interval = res.refresh_interval;
+        if (Number.isInteger(interval) && interval >= 5 && interval <= 600) this._refreshIntervalSeconds = interval;
         const list = res.devices;
         this._integrationDevices = list;
         const reachMap = {};
@@ -1496,7 +1583,7 @@ class HaNetworkMap extends HTMLElement {
   _validComparisonProof(data) {
     if (!data || typeof data.comparable !== 'boolean' || !Array.isArray(data.changes)) return false;
     const keys=['new','not_in_scan','ip_changed','unchanged','unknown'];
-    if (!data.counts || Object.keys(data.counts).length!==keys.length || keys.some(key=>!Object.hasOwn(data.counts,key))) return false;
+    if (!data.counts || Object.keys(data.counts).length!==keys.length || keys.some(key=>!_hasOwn(data.counts,key))) return false;
     const validMetadata=snapshot=>{
       if (!snapshot || typeof snapshot.id!=='string' || !snapshot.id || snapshot.source!=='ha_server_tcp' || snapshot.mode!=='tcp' || !['full','partial'].includes(snapshot.coverage)) return false;
       const start=Date.parse(snapshot.started_at),end=Date.parse(snapshot.finished_at);
@@ -1666,21 +1753,21 @@ class HaNetworkMap extends HTMLElement {
   _bindComparisonEvents() {
     const c = this._comparison;
     const evidence = this.shadowRoot.querySelector('#comparison-evidence');
-    evidence?.addEventListener('toggle', () => { c.evidenceOpen = evidence.open; });
-    this.shadowRoot.querySelector('#comparison-read')?.addEventListener('click', () => {
+    _nmOn(evidence, 'toggle', () => { c.evidenceOpen = evidence.open; });
+    _nmOn(this.shadowRoot.querySelector('#comparison-read'), 'click', () => {
       this._invalidateComparison(); this._loadComparison();
     });
     for (const key of ['before','after']) {
       const select = this.shadowRoot.querySelector('#comparison-' + key);
       if (!select) continue;
       select.value = c[key];
-      select.addEventListener('change', () => { c[key] = select.value; c.detail = null; this._loadComparison(); });
+      _nmOn(select, 'change', () => { c[key] = select.value; c.detail = null; this._loadComparison(); });
     }
     for (const [id,delta] of [['comparison-prev',-1],['comparison-next',1]]) {
-      this.shadowRoot.querySelector('#'+id)?.addEventListener('click', () => {c.page += delta;c.detail = null;this._doRender();});
+      _nmOn(this.shadowRoot.querySelector('#'+id), 'click', () => {c.page += delta;c.detail = null;this._doRender();});
     }
-    this.shadowRoot.querySelectorAll('[data-comparison-detail]').forEach(button => button.addEventListener('click', () => {c.detail=Number(button.dataset.comparisonDetail);this._doRender();}));
-    this.shadowRoot.querySelector('#comparison-close')?.addEventListener('click', () => {const index=c.detail;c.detail=null;this._doRender();this.shadowRoot.querySelector('#comparison-row-'+index)?.focus();});
+    this.shadowRoot.querySelectorAll('[data-comparison-detail]').forEach(button => _nmOn(button, 'click', () => {c.detail=Number(button.dataset.comparisonDetail);this._doRender();}));
+    _nmOn(this.shadowRoot.querySelector('#comparison-close'), 'click', () => {const index=c.detail;c.detail=null;this._doRender();this.shadowRoot.querySelector('#comparison-row-'+index)?.focus();});
   }
 
   _categoryLabel(category) {
@@ -1741,7 +1828,10 @@ class HaNetworkMap extends HTMLElement {
         const name = d.name || d.ip || d.mac || 'Unknown';
         const preferenceId = this._preferenceId(d);
         const preference = this._devicePrefs[preferenceId] || {};
-        if (preference.hidden && !this._showHidden) continue;
+        // d.hidden arrives only when an administrator asked for hidden rows;
+        // otherwise the integration has already left hidden devices out.
+        const hidden = d.hidden === true || preference.hidden === true;
+        if (hidden && !this._showHidden) continue;
         const category = ['Phone', 'Tablet', 'Computer', 'Router', 'Camera', 'Smart Home', 'Media', 'Other'].includes(preference.category) ? preference.category : this._cat(name, { manufacturer: d.manufacturer, model: d.model });
         this.devices.push({
           key: d.key, device_id: d.device_id || null, kind: d.kind || 'network', preferenceId,
@@ -1760,6 +1850,7 @@ class HaNetworkMap extends HTMLElement {
           sources: d.sources || [],
           open_ports: d.open_ports || [],
           lastSeen: null,
+          hidden,
           binding: this._bindings[preferenceId] || null
         });
       }
@@ -1821,43 +1912,88 @@ class HaNetworkMap extends HTMLElement {
     return t === 'INPUT' || t === 'TEXTAREA';
   }
 
+  _renderSegments() {
+    // Ordered [key, html]; each html is one element marked data-nm-seg=key, so
+    // a background refresh replaces only the segments whose markup changed.
+    const ui = createUiV3({language:this._lang});
+    let content;
+    // A scan overlays the current content instead of replacing it.
+    switch (this.activeTab) {
+      case 'devices': content = this._deviceSegments(); break;
+      case 'topology': content = [['tab-topology', '<div data-nm-seg="tab-topology">' + this._renderTopologyTab() + '</div>']]; break;
+      case 'bindings': content = [['tab-bindings', '<div data-nm-seg="tab-bindings">' + this._renderBindingsTab() + '</div>']]; break;
+      case 'comparison': content = [['tab-comparison', '<div data-nm-seg="tab-comparison">' + this._renderComparisonTab() + '</div>']]; break;
+      default: content = [];
+    }
+    const segments = [
+      ['header', '<div class="card-header-wrapper" data-nm-seg="header">' +
+        '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
+        '<div class="header-footer">' +
+        (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
+        '<button class="rb" id="rescanBtn"' + (!this._canScan() || this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' +
+        '</div>' +
+        '</div>'],
+      ['tabs', '<div class="tabs" data-nm-seg="tabs">' +
+        '<button class="tab-btn ' + (this.activeTab === 'devices' ? 'active' : '') + '" id="tab-devices" data-tab="devices">' + this._t('devicesTab') + '</button>' +
+        '<button class="tab-btn ' + (this.activeTab === 'topology' ? 'active' : '') + '" id="tab-topology" data-tab="topology">' + this._t('topologyTab') + '</button>' +
+        '<button class="tab-btn ' + (this.activeTab === 'comparison' ? 'active' : '') + '" id="tab-comparison" data-tab="comparison">' + this._t('comparisonTab') + '</button>' +
+        '<button class="tab-btn ' + (this.activeTab === 'bindings' ? 'active' : '') + '" id="tab-bindings" data-tab="bindings">' + this._t('bindingsTab') + '</button>' +
+        '</div>'],
+    ];
+    if (!this._canScan()) segments.push(['notice', '<div role="status" data-nm-seg="notice" style="margin:8px 12px;padding:10px 14px;font-size:13px;">' + _esc(this._t('scanAdminRequired')) + '</div>']);
+    if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
+    if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
+    segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + ui.statusHtml(this._scanAction?.state || 'not_checked') + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '') + '</div>']);
+    segments.push(...content);
+    if (this._scanInProgress) segments.push(['overlay', _nmSeg('overlay', this._renderScanOverlay())]);
+    return segments;
+  }
+
+  _patchSegments(card, segments, support) {
+    // Returns saved scroll positions, or null when a full render is required.
+    const previous = this._segmentHtml;
+    if (!previous || new Set(segments.map(([key]) => key)).size !== segments.length) return null;
+    const nodes = new Map();
+    for (const el of Array.from(card.children)) { const key = el.getAttribute('data-nm-seg'); if (key) nodes.set(key, el); }
+    for (const key of previous.keys()) if (!nodes.has(key)) return null;
+    // Parse every changed segment before touching the live DOM.
+    const template = this.ownerDocument.createElement('template');
+    const fresh = new Map();
+    for (const [key, html] of segments) {
+      if (nodes.has(key) && previous.get(key) === html) continue;
+      template.innerHTML = html;
+      const node = template.content.firstElementChild;
+      if (!node || template.content.childNodes.length !== 1 || node.getAttribute('data-nm-seg') !== key) return null;
+      fresh.set(key, node);
+    }
+    const wanted = new Set(segments.map(([key]) => key));
+    const scroll = [];
+    for (const [key, el] of nodes) if (!wanted.has(key)) { el.remove(); nodes.delete(key); }
+    let prev = null;
+    for (const [key] of segments) {
+      let el = nodes.get(key);
+      const node = fresh.get(key);
+      if (node && el) { scroll.push(..._nmScrollSnapshot(el)); el.replaceWith(node); el = node; }
+      else if (node) { el = node; if (prev) prev.after(el); else card.prepend(el); }
+      prev = el;
+    }
+    if (support !== this._supportHtml) {
+      const old = Array.from(this.shadowRoot.children).find(el => el.classList?.contains('donate-section'));
+      template.innerHTML = support;
+      const node = template.content.firstElementChild;
+      if (old && node) old.replaceWith(node); else if (old) old.remove(); else if (node) card.after(node);
+    }
+    return scroll;
+  }
+
   _doRender() {
     if (!this._hass) return;
     const familyFocus = _rememberFamilyFocus(this);
     const recordFocus = _rememberFamilyRecords(this);
     const css = this._css();
-    let content = '';
-
-    if (this._scanInProgress) {
-      content = this._renderScanOverlay();
-    } else {
-      switch (this.activeTab) {
-        case 'devices': content = this._renderDevicesTab(); break;
-        case 'topology': content = this._renderTopologyTab(); break;
-        case 'bindings': content = this._renderBindingsTab(); break;
-        case 'comparison': content = this._renderComparisonTab(); break;
-      }
-    }
-
-    const html = css + '<div class="card' + (this.config.compact === true ? ' compact' : '') + '">' +
-      '<div class="card-header-wrapper">' +
-      '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
-      '<div class="header-footer">' +
-      (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
-      '<button class="rb" id="rescanBtn"' + (!this._canScan() || this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="tabs">' +
-      '<button class="tab-btn ' + (this.activeTab === 'devices' ? 'active' : '') + '" id="tab-devices" data-tab="devices">' + this._t('devicesTab') + '</button>' +
-      '<button class="tab-btn ' + (this.activeTab === 'topology' ? 'active' : '') + '" id="tab-topology" data-tab="topology">' + this._t('topologyTab') + '</button>' +
-      '<button class="tab-btn ' + (this.activeTab === 'comparison' ? 'active' : '') + '" id="tab-comparison" data-tab="comparison">' + this._t('comparisonTab') + '</button>' +
-      '<button class="tab-btn ' + (this.activeTab === 'bindings' ? 'active' : '') + '" id="tab-bindings" data-tab="bindings">' + this._t('bindingsTab') + '</button>' +
-      '</div>' +
-      (!this._canScan() ? '<div role="status" style="margin:8px 12px;padding:10px 14px;font-size:13px;">' + _esc(this._t('scanAdminRequired')) + '</div>' : '') +
-      (this._scanError ? '<div style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + createUiV3({language:this._lang}).statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>' : '') +
-      '<div id="scanActionResult" role="status" style="margin:8px 12px;">' + createUiV3({language:this._lang}).statusHtml(this._scanAction?.state || 'not_checked') + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '') + '</div>' +
-      content +
-      '</div>';
+    const segments = this._renderSegments();
+    const shell = css + '<div class="card' + (this.config.compact === true ? ' compact' : '') + '">';
+    const html = shell + segments.map(([, segment]) => segment).join('') + '</div>';
 
     const support = this._hass?.user?.is_admin && this.config?.show_support !== false && !supportDismissed() ? ownDonateFooter(this._t('supportLabel'), this._t('supportDismiss')) : '';
     this._renderedLang = this._lang;
@@ -1870,15 +2006,29 @@ class HaNetworkMap extends HTMLElement {
     const _fid = _ae && _ae.id;
     let _ss = null, _se = null, _sd = null;
     try { if (_ae) { _ss = _ae.selectionStart; _se = _ae.selectionEnd; _sd = _ae.selectionDirection; } } catch (e) {}
+    // Stale-while-revalidate: with an unchanged shell, replace only changed
+    // segments; untouched nodes keep focus, open details, scroll and hover.
+    const card = this._lastHtml && this._renderedShell === shell
+      ? Array.from(this.shadowRoot.children).find(el => el.classList?.contains('card')) : null;
+    let scroll = card ? this._patchSegments(card, segments, support) : null;
+    const patched = scroll !== null;
+    if (!patched) {
+      scroll = _nmScrollSnapshot(this.shadowRoot);
+      this.shadowRoot.innerHTML = html + support;
+    }
     this._lastHtml = html + support;
-    this.shadowRoot.innerHTML = html + support;
+    this._renderedShell = shell;
+    this._segmentHtml = new Map(segments);
+    this._supportHtml = support;
     this._bindEvents();
-    if (_fid) {
+    const lost = !patched || (_ae && !_ae.isConnected);
+    if (_fid && lost) {
       const _el = this.shadowRoot.getElementById(_fid) || ((_fid.startsWith('device-detail-') || _fid.startsWith('topology-device-')) ? this.shadowRoot.getElementById('sI') || this.shadowRoot.getElementById('tab-' + this.activeTab) : null);
       if (_el) { try { _el.focus({ preventScroll: true }); if (_ss != null && _el.setSelectionRange) _el.setSelectionRange(_ss, _se, _sd || 'none'); } catch (e) {} }
     }
-    _bindFamilyNavigation(this, familyFocus);
-    _bindFamilyRecords(this, recordFocus);
+    _bindFamilyNavigation(this, lost ? familyFocus : null);
+    _bindFamilyRecords(this, lost ? recordFocus : null);
+    _nmRestoreScroll(this.shadowRoot, scroll);
   }
 
   _renderScanOverlay() {
@@ -1896,6 +2046,11 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _renderDevicesTab() {
+    return this._deviceSegments().map(([, html]) => html).join('');
+  }
+
+  _deviceSegments() {
+    const segments = [];
     const total = this.devices.length;
     const reachable = this.devices.filter(d => d.reachable === true).length;
     const unreachable = this.devices.filter(d => d.reachable === false).length;
@@ -1903,28 +2058,30 @@ class HaNetworkMap extends HTMLElement {
     const bound = this.devices.filter(d => d.binding).length;
     const cats = [...new Set(this.devices.map(d => d.category))].sort();
 
-    let h = '<div class="stats-bar">' +
+    segments.push(['stats', '<div class="stats-bar" data-nm-seg="stats">' +
       '<div class="stat-mini"><div class="sv">' + total + '</div><div class="sl">' + this._t('totalDevices') + '</div></div>' +
       '<div class="stat-mini so"><div class="sv">' + reachable + '</div><div class="sl">' + this._t('reachableCount') + '</div></div>' +
       '<div class="stat-mini sa"><div class="sv">' + unreachable + '</div><div class="sl">' + this._t('unreachableCount') + '</div></div>' +
       '<div class="stat-mini sz"><div class="sv">' + bound + '</div><div class="sl">' + this._t('boundCount') + '</div></div>' +
-      '</div>';
+      '</div>']);
 
     if (!this.devices.length) {
-      return h + '<div class="toolbar"><label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label><label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div><div class="es">' + this._t('noDevicesFound') + '</div>';
+      segments.push(['toolbar', '<div class="toolbar" data-nm-seg="toolbar"><label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label><label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>']);
+      segments.push(['empty', '<div class="es" data-nm-seg="empty">' + this._t('noDevicesFound') + '</div>']);
+      return segments;
     }
 
     if (this.selectedDevice) {
-      h += this._renderDeviceDetail(this.selectedDevice);
+      segments.push(['detail', _nmSeg('detail', this._renderDeviceDetail(this.selectedDevice))]);
     }
 
     const addressOptions = [['all', this._lang === 'pl' ? 'Wszystkie adresy' : 'All addresses'], ['ip', this._lang === 'pl' ? 'Z adresem IP' : 'Has IP address'], ['mac_only', this._lang === 'pl' ? 'MAC bez IP' : 'MAC without IP'], ['no_address', this._lang === 'pl' ? 'Bez MAC i IP' : 'No MAC or IP']].map(([value, label]) => '<option value="' + value + '"' + (this._addressFilter === value ? ' selected' : '') + '>' + _esc(label) + '</option>').join('');
     const catOpts = cats.map(c => '<option value="' + _esc(c) + '"' + (this._catFilter === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('');
-    h += '<div class="toolbar"><input type="text" class="si" id="sI" aria-label="' + _esc(this._t('searchPlaceholder')) + '" placeholder="' + this._t('searchPlaceholder') + '" value="' + _esc(this.searchQuery || '') + '">' +
+    segments.push(['toolbar', '<div class="toolbar" data-nm-seg="toolbar"><input type="text" class="si" id="sI" aria-label="' + _esc(this._t('searchPlaceholder')) + '" placeholder="' + this._t('searchPlaceholder') + '" value="' + _esc(this.searchQuery || '') + '">' +
       '<select class="fs" id="addressFilter" aria-label="' + (this._lang === 'pl' ? 'Filtr adresów' : 'Address filter') + '">' + addressOptions + '</select>' +
       '<select class="fs" id="cF" aria-label="' + _esc(this._t('category')) + '"><option value="all">' + this._t('allCategories') + '</option>' + catOpts + '</select>' +
       '<label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label>' +
-      '<label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>';
+      '<label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>']);
 
     const ps = this._pageSize;
     const tp = Math.max(1, Math.ceil(this.filteredDevices.length / ps));
@@ -1946,7 +2103,9 @@ class HaNetworkMap extends HTMLElement {
         '</tr>';
     });
 
-    h += '<div class="tw"><table data-device-records><thead><tr>' +
+    // The wrapper keeps the family records layout (inserted around .tw) inside
+    // this segment, so replacing it never leaves a stale layout behind.
+    segments.push(['records', '<div data-nm-seg="records"><div class="tw"><table data-device-records><thead><tr>' +
       '<th data-s="name" aria-sort="' + (this.sortBy === 'name' ? (this.sortDesc ? 'descending' : 'ascending') : 'none') + '"><button type="button" id="sort-name" style="font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit">' + this._t('deviceName') + sa('name') + '</button></th>' +
       '<th data-s="category" aria-sort="' + (this.sortBy === 'category' ? (this.sortDesc ? 'descending' : 'ascending') : 'none') + '"><button type="button" id="sort-category" style="font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit">' + this._t('category') + sa('category') + '</button></th>' +
       '<th data-s="ip" aria-sort="' + (this.sortBy === 'ip' ? (this.sortDesc ? 'descending' : 'ascending') : 'none') + '"><button type="button" id="sort-ip" style="font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit">' + this._t('ipAddress') + sa('ip') + '</button></th>' +
@@ -1954,15 +2113,15 @@ class HaNetworkMap extends HTMLElement {
       '<th data-s="manufacturer" aria-sort="' + (this.sortBy === 'manufacturer' ? (this.sortDesc ? 'descending' : 'ascending') : 'none') + '"><button type="button" id="sort-manufacturer" style="font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit">' + this._t('manufacturer') + sa('manufacturer') + '</button></th>' +
       '<th data-s="reachable" aria-sort="' + (this.sortBy === 'reachable' ? (this.sortDesc ? 'descending' : 'ascending') : 'none') + '"><button type="button" id="sort-reachable" style="font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit">' + this._t('reachable') + sa('reachable') + '</button></th>' +
       '<th>' + this._t('haEntity') + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+      '</tr></thead><tbody>' + rows + '</tbody></table></div></div>']);
 
     if (tp > 1) {
-      h += '<div class="pg"><button class="pb" id="page-previous" data-p="' + (pg - 1) + '"' + (pg <= 1 ? ' disabled' : '') + '>‹ ' + this._t('previous') + '</button>' +
+      segments.push(['pager', '<div class="pg" data-nm-seg="pager"><button class="pb" id="page-previous" data-p="' + (pg - 1) + '"' + (pg <= 1 ? ' disabled' : '') + '>‹ ' + this._t('previous') + '</button>' +
         '<span class="pi2">' + pg + ' / ' + tp + ' (' + this.filteredDevices.length + ')</span>' +
-        '<button class="pb" id="page-next" data-p="' + (pg + 1) + '"' + (pg >= tp ? ' disabled' : '') + '>' + this._t('next') + ' ›</button></div>';
+        '<button class="pb" id="page-next" data-p="' + (pg + 1) + '"' + (pg >= tp ? ' disabled' : '') + '>' + this._t('next') + ' ›</button></div>']);
     }
 
-    return h;
+    return segments;
   }
 
   _renderDeviceDetail(d) {
@@ -1982,10 +2141,11 @@ class HaNetworkMap extends HTMLElement {
     const categorySelect = '<label>' + this._t('category') + ' <select id="deviceCategory">' + categories.map(c => '<option value="' + _esc(c) + '"' + (d.category === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('') + '</select></label>';
     const links = (d.device_id ? '<a href="/config/devices/device/' + encodeURIComponent(d.device_id) + '">' + this._t('openDevice') + '</a> ' : '') +
       (d.entity_id ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.entity_id) + '">' + this._t('openEntity') + '</button>' : '');
-    const hidden = !!this._devicePrefs[d.preferenceId]?.hidden;
+    const hidden = d.hidden === true || !!this._devicePrefs[d.preferenceId]?.hidden;
 
     return '<div class="dd" id="dD"><button class="dc" id="cD">✕ ' + this._t('close') + '</button><div style="clear:both"></div>' +
-      rh + '<div style="margin-top:12px">' + categorySelect + ' <button class="rb" id="hideDevice">' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> ' + links + ' ' + bindHtml + '</div></div>';
+      rh + '<div style="margin-top:12px">' + categorySelect + ' <button class="rb" id="hideDevice">' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> ' + links + ' ' + bindHtml + '</div>' +
+      '<p class="hidden-hint">' + _esc(this._t(this._canScan() ? 'hiddenSharedHint' : 'hiddenLocalHint')) + '</p></div>';
   }
 
   _renderTopologyTab() {
@@ -2178,14 +2338,14 @@ class HaNetworkMap extends HTMLElement {
 
     let legend = '<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;' +
       'font-size:11px;color:var(--bento-text-secondary);align-items:center;">';
-    legend += '<span style="display:flex;align-items:center;gap:4px;">' +
+    legend += '<span style="display:flex;align-items:center;gap:4px;white-space:nowrap;flex:0 0 auto;">' +
       '<span style="width:8px;height:8px;border-radius:50%;background:var(--bento-success);display:inline-block;"></span>' +
       reachable + ' ' + (this._lang === 'pl' ? 'dostępnych' : 'reachable') + '</span>';
-    legend += '<span style="display:flex;align-items:center;gap:4px;">' +
+    legend += '<span style="display:flex;align-items:center;gap:4px;white-space:nowrap;flex:0 0 auto;">' +
       '<span style="width:8px;height:8px;border-radius:50%;background:var(--bento-error);display:inline-block;"></span>' +
       unreachable + ' ' + (this._lang === 'pl' ? 'niedostępnych' : 'unreachable') + '</span>';
     if (unknown > 0) {
-      legend += '<span style="display:flex;align-items:center;gap:4px;">' +
+      legend += '<span style="display:flex;align-items:center;gap:4px;white-space:nowrap;flex:0 0 auto;">' +
         '<span style="width:8px;height:8px;border-radius:50%;background:var(--bento-text-muted);display:inline-block;"></span>' +
         unknown + ' ' + (this._lang === 'pl' ? 'nieznanych' : 'unknown') + '</span>';
     }
@@ -2204,7 +2364,7 @@ class HaNetworkMap extends HTMLElement {
     };
     let catKey = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">';
     usedCats.forEach(cat => {
-      catKey += '<span style="display:flex;align-items:center;gap:4px;font-size:10px;' +
+      catKey += '<span style="display:flex;align-items:center;gap:4px;font-size:10px;white-space:nowrap;flex:0 0 auto;' +
         'color:var(--bento-text-secondary);background:var(--bento-bg);' +
         'border:1px solid var(--bento-border);border-radius:var(--bento-radius-pill);padding:2px 8px;">' +
         (catIcons[cat] || '📡') + ' ' + _esc(this._categoryLabel(cat)) + '</span>';
@@ -2212,7 +2372,7 @@ class HaNetworkMap extends HTMLElement {
     catKey += '</div>';
 
     const focusedName = '<div class="topology-node-name" role="status" aria-live="polite"' +
-      ' style="min-height:1.4em;margin-top:8px;font-size:13px;overflow-wrap:anywhere;color:var(--bento-text-secondary)">' +
+      ' style="min-height:1.4em;margin-top:8px;font-size:13px;overflow-wrap:break-word;color:var(--bento-text-secondary)">' +
       (this._lang === 'pl' ? 'Przejdź klawiszem Tab do urządzenia, aby zobaczyć pełną nazwę.' : 'Use Tab to show a device’s full name.') + '</div>';
     return svg + focusedName + legend + catKey;
   }
@@ -2248,7 +2408,7 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _renderBindingsTab() {
-    let h = '<div><p class="bindings-help" style="line-height:1.6;overflow-wrap:anywhere">' + _esc(this._t('bindingHelp')) + '</p>';
+    let h = '<div><p class="bindings-help" style="line-height:1.6;overflow-wrap:break-word">' + _esc(this._t('bindingHelp')) + '</p>';
 
     // Suggested bindings
     if (this._suggestedBindings.length > 0) {
@@ -2316,16 +2476,16 @@ class HaNetworkMap extends HTMLElement {
         const label = this.shadowRoot.querySelector('.topology-node-name');
         if (label) label.textContent = node.getAttribute('aria-label') || '';
       };
-      node.addEventListener('focus', showName);
-      node.addEventListener('mouseover', showName);
+      _nmOn(node, 'focus', showName);
+      _nmOn(node, 'mouseover', showName);
     });
-    this.shadowRoot.querySelector('.support-dismiss')?.addEventListener('click', () => {
+    _nmOn(this.shadowRoot.querySelector('.support-dismiss'), 'click', () => {
       try { localStorage.setItem(SUPPORT_DISMISSED_KEY, '1'); } catch (_) {}
       this._doRender();
     });
     // Tab switching
     this.shadowRoot.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const tabId = btn.dataset.tab;
         if (this.activeTab === 'comparison' && tabId !== 'comparison') { this._comparisonEpoch++; this._comparisonRequest?.cancel(); this._comparisonRequest = null; if (this._comparison.state === 'loading') this._comparison.state = 'not_checked'; }
         this.activeTab = tabId;
@@ -2337,7 +2497,7 @@ class HaNetworkMap extends HTMLElement {
 
     const openEntity = this.shadowRoot.querySelector('#openEntity');
     if (openEntity) {
-      openEntity.addEventListener('click', () => {
+      _nmOn(openEntity, 'click', () => {
         this.dispatchEvent(new CustomEvent('hass-more-info', {
           detail: { entityId: openEntity.dataset.entity }, bubbles: true, composed: true
         }));
@@ -2345,7 +2505,7 @@ class HaNetworkMap extends HTMLElement {
     }
 
     const retryDevices = this.shadowRoot.querySelector('#retryDevices');
-    if (retryDevices) retryDevices.addEventListener('click', async () => {
+    if (retryDevices) _nmOn(retryDevices, 'click', async () => {
       await this._reloadFromApi();
       this._doRender();
     });
@@ -2353,13 +2513,13 @@ class HaNetworkMap extends HTMLElement {
     // Rescan button
     const rescanBtn = this.shadowRoot.querySelector('#rescanBtn');
     if (rescanBtn) {
-      rescanBtn.addEventListener('click', () => this._scanAllSubnets());
+      _nmOn(rescanBtn, 'click', () => this._scanAllSubnets());
     }
 
     // Devices tab events
     const sI = this.shadowRoot.querySelector('#sI');
     if (sI) {
-      sI.addEventListener('input', (e) => {
+      _nmOn(sI, 'input', (e) => {
         this.searchQuery = e.target.value;
         this._currentPage = 1;
         this._filterSort();
@@ -2369,7 +2529,7 @@ class HaNetworkMap extends HTMLElement {
 
     const cF = this.shadowRoot.querySelector('#cF');
     if (cF) {
-      cF.addEventListener('change', (e) => {
+      _nmOn(cF, 'change', (e) => {
         this._catFilter = e.target.value === 'all' ? null : e.target.value;
         this._currentPage = 1;
         this._filterSort();
@@ -2378,7 +2538,7 @@ class HaNetworkMap extends HTMLElement {
     }
 
     const addressFilter = this.shadowRoot.querySelector('#addressFilter');
-    if (addressFilter) addressFilter.addEventListener('change', e => {
+    if (addressFilter) _nmOn(addressFilter, 'change', e => {
       this._addressFilter = e.target.value;
       this._saveViewPrefs();
       this._filterSort();
@@ -2386,20 +2546,21 @@ class HaNetworkMap extends HTMLElement {
     });
 
     const showOther = this.shadowRoot.querySelector('#showOther');
-    if (showOther) showOther.addEventListener('change', async e => {
+    if (showOther) _nmOn(showOther, 'change', async e => {
       this._includeNonNetwork = e.target.checked;
       this._saveViewPrefs();
       await this._reloadFromApi();
       this._doRender();
     });
     const showHidden = this.shadowRoot.querySelector('#showHidden');
-    if (showHidden) showHidden.addEventListener('change', e => {
+    if (showHidden) _nmOn(showHidden, 'change', async e => {
       this._showHidden = e.target.checked;
       this._buildDeviceList();
       this._doRender();
+      if (this._canScan()) { await this._reloadFromApi(); this._doRender(); }
     });
     const deviceCategory = this.shadowRoot.querySelector('#deviceCategory');
-    if (deviceCategory && this.selectedDevice) deviceCategory.addEventListener('change', e => {
+    if (deviceCategory && this.selectedDevice) _nmOn(deviceCategory, 'change', e => {
       const id = this.selectedDevice.preferenceId;
       this._devicePrefs[id] = { ...this._devicePrefs[id], category: e.target.value };
       this._saveDevicePrefs();
@@ -2408,17 +2569,41 @@ class HaNetworkMap extends HTMLElement {
       this._doRender();
     });
     const hideDevice = this.shadowRoot.querySelector('#hideDevice');
-    if (hideDevice && this.selectedDevice) hideDevice.addEventListener('click', () => {
-      const id = this.selectedDevice.preferenceId;
-      this._devicePrefs[id] = { ...this._devicePrefs[id], hidden: !this._devicePrefs[id]?.hidden };
-      this._saveDevicePrefs();
+    if (hideDevice && this.selectedDevice) _nmOn(hideDevice, 'click', async () => {
+      const device = this.selectedDevice;
+      const id = device.preferenceId;
+      const hide = !device.hidden;
+      if (this._canScan() && this._hass?.callWS) {
+        hideDevice.disabled = true;
+        try {
+          await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: hide });
+        } catch (err) {
+          this._hiddenError = true;
+          hideDevice.disabled = false;
+          this._doRender();
+          return;
+        }
+        this._hiddenError = false;
+        // The shared choice replaces any older browser-only flag for this device.
+        if (this._devicePrefs[id]?.hidden !== undefined) {
+          const { hidden: _legacy, ...rest } = this._devicePrefs[id];
+          this._devicePrefs[id] = rest;
+          this._saveDevicePrefs();
+        }
+        for (const row of this._integrationDevices || []) if (row && this._preferenceId(row) === id) row.hidden = hide;
+      } else {
+        // Non-administrators keep a personal, browser-only view choice.
+        this._devicePrefs[id] = { ...this._devicePrefs[id], hidden: hide };
+        this._saveDevicePrefs();
+      }
       this.selectedDevice = null;
       this._buildDeviceList();
       this._doRender();
+      if (this._canScan()) { await this._reloadFromApi(); this._doRender(); }
     });
 
     this.shadowRoot.querySelectorAll('th[data-s]').forEach(th => {
-      th.addEventListener('click', () => {
+      _nmOn(th, 'click', () => {
         const s = th.dataset.s;
         if (this.sortBy === s) this.sortDesc = !this.sortDesc;
         else { this.sortBy = s; this.sortDesc = false; }
@@ -2429,7 +2614,7 @@ class HaNetworkMap extends HTMLElement {
     });
 
     this.shadowRoot.querySelectorAll('tbody tr[data-i]').forEach(tr => {
-      tr.addEventListener('click', () => {
+      _nmOn(tr, 'click', () => {
         const idx = parseInt(tr.dataset.i);
         const ps = (this._currentPage - 1) * this._pageSize;
         this.selectedDevice = this.filteredDevices[ps + idx];
@@ -2440,7 +2625,7 @@ class HaNetworkMap extends HTMLElement {
 
     const cD = this.shadowRoot.querySelector('#cD');
     if (cD) {
-      cD.addEventListener('click', () => {
+      _nmOn(cD, 'click', () => {
         const preferenceId = this.selectedDevice?.preferenceId;
         this.selectedDevice = null;
         this._doRender();
@@ -2455,7 +2640,7 @@ class HaNetworkMap extends HTMLElement {
     }
 
     this.shadowRoot.querySelectorAll('.pb:not([disabled])').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const p = parseInt(btn.dataset.p);
         if (p > 0) {
           this._currentPage = p;
@@ -2466,7 +2651,7 @@ class HaNetworkMap extends HTMLElement {
 
     const bindBtn = this.shadowRoot.querySelector('#bindBtn');
     if (bindBtn) {
-      bindBtn.addEventListener('click', () => {
+      _nmOn(bindBtn, 'click', () => {
         const ip = bindBtn.dataset.ip;
         const trackerEntities = Object.keys(this._hass?.states || {}).filter(e => e.startsWith('device_tracker.'));
         if (trackerEntities.length > 0) {
@@ -2483,7 +2668,7 @@ class HaNetworkMap extends HTMLElement {
     // Subnets tab events
     const addSubnetBtn = this.shadowRoot.querySelector('#addSubnetBtn');
     if (addSubnetBtn) {
-      addSubnetBtn.addEventListener('click', () => {
+      _nmOn(addSubnetBtn, 'click', () => {
         const input = this.shadowRoot.querySelector('#subnetInput');
         if (input && input.value) {
           if (!this._subnets.includes(input.value)) {
@@ -2497,7 +2682,7 @@ class HaNetworkMap extends HTMLElement {
     }
 
     this.shadowRoot.querySelectorAll('[data-remove-subnet]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const subnet = btn.dataset.removeSubnet;
         this._subnets = this._subnets.filter(s => s !== subnet);
         this._saveSubnets();
@@ -2507,12 +2692,12 @@ class HaNetworkMap extends HTMLElement {
 
     const rescanSubnetBtn = this.shadowRoot.querySelector('#rescanSubnetBtn');
     if (rescanSubnetBtn) {
-      rescanSubnetBtn.addEventListener('click', () => this._scanAllSubnets());
+      _nmOn(rescanSubnetBtn, 'click', () => this._scanAllSubnets());
     }
 
     // Bindings tab events
     this.shadowRoot.querySelectorAll('[data-accept-suggestion]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const key = btn.dataset.acceptSuggestion;
         const sug = this._suggestedBindings.find(s => s.key === key);
         if (sug) {
@@ -2525,7 +2710,7 @@ class HaNetworkMap extends HTMLElement {
     });
 
     this.shadowRoot.querySelectorAll('[data-reject-suggestion]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const key = btn.dataset.rejectSuggestion;
         this._suggestedBindings = this._suggestedBindings.filter(s => s.key !== key);
         this._doRender();
@@ -2533,7 +2718,7 @@ class HaNetworkMap extends HTMLElement {
     });
 
     this.shadowRoot.querySelectorAll('[data-unbind]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      _nmOn(btn, 'click', () => {
         const key = btn.dataset.unbind;
         this._setBinding(key, null);
         this._buildDeviceList();
@@ -2543,7 +2728,7 @@ class HaNetworkMap extends HTMLElement {
 
     const manualBindBtn = this.shadowRoot.querySelector('#manualBindBtn');
     if (manualBindBtn) {
-      manualBindBtn.addEventListener('click', () => {
+      _nmOn(manualBindBtn, 'click', () => {
         const deviceSelect = this.shadowRoot.querySelector('#deviceSelect');
         if (deviceSelect && deviceSelect.value) {
           const entityId = deviceSelect.value;
@@ -2567,8 +2752,25 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _css() {
+    const NARROW_RULES =
+    '  .stats-bar { grid-template-columns: repeat(2, 1fr); }' +
+    '  .stat-mini .sv { font-size: 18px; }' +
+    '  table { min-width: 400px; }' +
+    '  th:nth-child(4), td:nth-child(4),' +
+    '  th:nth-child(5), td:nth-child(5),' +
+    '  th:nth-child(7), td:nth-child(7) { display: none; }' +
+    '  .tab-btn { padding: 8px 12px; font-size: 12px; }' +
+    '  .card-header { font-size: 16px; }' +
+    '  .toolbar { flex-direction: column; }' +
+    '  .si { min-width: 0; }';
     return '<style>' + HA_NETWORK_MAP_BENTO_CSS + '\n' + createUiV3({language:this._lang}).css + `
-#comparison { min-width:0;overflow-wrap:anywhere; }
+#comparison { min-width:0;overflow-wrap:break-word; }
+/* Narrow cards: status pills never wrap; prose breaks only between words when possible. */
+.ht-result-state { white-space:nowrap;flex:0 0 auto; }
+.dr { flex-wrap:wrap;gap:4px 12px; }
+.dl { flex:0 1 auto;min-width:0; }
+.dv { flex:1 1 140px;min-width:0;overflow-wrap:break-word; }
+.hidden-hint { margin:8px 0 0;font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
 #comparison h2 {font-size:18px;}
 .comparison-controls {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0;}
 #comparison button,#comparison select {min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--bento-border);border-radius:8px;background:var(--bento-card);color:var(--bento-text);font:inherit;max-width:100%;}
@@ -2697,18 +2899,8 @@ class HaNetworkMap extends HTMLElement {
     '.rb:hover { background: var(--bento-primary); color: #fff; border-color: var(--bento-primary); }' +
     '::-webkit-scrollbar { width: 6px; }' +
     '::-webkit-scrollbar-thumb { background: var(--bento-border); border-radius: 3px; }' +
-    '@media (max-width: 600px) {' +
-    '  .stats-bar { grid-template-columns: repeat(2, 1fr); }' +
-    '  .stat-mini .sv { font-size: 18px; }' +
-    '  table { min-width: 400px; }' +
-    '  th:nth-child(4), td:nth-child(4),' +
-    '  th:nth-child(5), td:nth-child(5),' +
-    '  th:nth-child(7), td:nth-child(7) { display: none; }' +
-    '  .tab-btn { padding: 8px 12px; font-size: 12px; }' +
-    '  .card-header { font-size: 16px; }' +
-    '  .toolbar { flex-direction: column; }' +
-    '  .si { min-width: 0; }' +
-    '}' +
+    '@media (max-width: 600px) {' + NARROW_RULES + '}' +
+    '@container nm-card (max-width: 600px) {' + NARROW_RULES + '}' +
     _FAMILY_CONTROL_CSS + _FAMILY_RECORD_CSS + '</style>';
   }
 
@@ -2816,7 +3008,7 @@ if (!customElements.get('ha-network-map-editor')) {
 })();
 
 window.customCards = window.customCards || [];
-window.customCards.push({
+if (!window.customCards.some(c => c && c.type === 'ha-network-map')) window.customCards.push({
   type: 'ha-network-map',
   name: 'Network Map',
   description: 'Network device reachability map and topology'

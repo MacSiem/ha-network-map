@@ -57,8 +57,26 @@ Part of the [HA Tools](https://github.com/MacSiem) ecosystem.
 
 Hidden devices and category choices use the HA Device Registry ID where
 available, so an IP change does not lose the choice. The card links to the
-HA device and entity pages. These choices are stored in this browser's
-`localStorage`; they do not sync between browsers or household members.
+HA device and entity pages.
+
+**Hiding devices.** When an administrator hides a device, the choice is saved
+in Home Assistant and applies to every user and browser: the integration leaves
+the device out of the device list it sends to cards and out of the device,
+online and offline count sensors. Administrators can tick **Show hidden** to see
+and un-hide such devices; other users cannot request hidden devices. Hiding does
+not change scans: a hidden device is still probed by an explicit scan and still
+appears in the administrator-only saved scan comparison. Users who are not
+administrators can hide a device only in their own browser (`localStorage`).
+Hidden choices made in an administrator's browser by 5.3.0 or earlier move into
+Home Assistant the first time that administrator opens the card. Category
+choices remain stored in the browser.
+
+**Ukrywanie urządzeń.** Urządzenie ukryte przez administratora jest zapisane w
+Home Assistant i ukryte dla wszystkich użytkowników i przeglądarek: integracja
+pomija je na liście urządzeń i w czujnikach liczby urządzeń. Administrator widzi
+je po zaznaczeniu **Pokaż ukryte**. Ukrycie nie zmienia skanowania ani historii
+skanów. Użytkownik bez uprawnień administratora może ukryć urządzenie tylko w
+swojej przeglądarce.
 
 ## Screenshots
 
@@ -157,8 +175,9 @@ After comparable fully covered completed scans, `ha_network_map_new_device` is
 emitted once when new stable device identities appear. Its payload contains only
 `count`, with no device identifiers or addresses; the first eligible scan sets
 a baseline. Address-class filters let you select all, IP, MAC, or no-address
-devices (MAC means MAC without IP), and the card editor offers optional compact spacing. Device preferences
-and the selected filter remain browser-local.
+devices (MAC means MAC without IP), and the card editor offers optional compact spacing. Category
+choices and the selected filter remain browser-local; hidden devices are described above.
+Entity names are translated (English and Polish); entity IDs and unique IDs are unchanged.
 
 **Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
@@ -170,18 +189,38 @@ odczyt sensorów i ustawienia karty nie uruchamiają skanowania. Po porównywaln
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są
-dostępne w karcie; filtr i preferencje urządzeń są lokalne dla przeglądarki.
+dostępne w karcie; filtr i kategorie urządzeń są lokalne dla przeglądarki. Nazwy
+encji są tłumaczone (angielski i polski); identyfikatory encji się nie zmieniają.
 
 Device and reachability data also live in the integration's in-memory state and
 are read by the card over the WebSocket commands below. Completed scan history is stored separately in Home Assistant:
 
 | WebSocket command | Access | Description |
 |---|---|---|
-| `ha_network_map/list_devices` | Any logged-in user | Current device map, no network probe |
+| `ha_network_map/list_devices` | Any logged-in user | Current device map without hidden devices, no network probe; `include_hidden: true` is admin only |
 | `ha_network_map/status` | Any logged-in user | Last-scan timestamps + device/reachable counts |
 | `ha_network_map/scan` | Admin only | Triggers a fresh TCP reachability probe from the HA host |
 | `ha_network_map/scan_history` | Admin only | Metadata for retained completed scans, without probing |
 | `ha_network_map/compare_scans` | Admin only | Compare two retained scans, without probing |
+| `ha_network_map/set_device_hidden` | Admin only | Hide or show one device for every user (`device`: stable ID such as `device:<registry id>`, `hidden`: true/false) |
+
+## Options
+
+**Settings → Devices & services → Network Map → Configure** offers one option:
+
+| Option | Default | Range | Effect |
+|---|---|---|---|
+| Device list refresh interval | 5 s | 5–600 s | How often an open card re-reads the device list after Home Assistant changes |
+
+The new value applies to open cards on their next device-list read, without
+restarting Home Assistant or reloading the integration. A refresh only reads
+Home Assistant's registries; it never probes the network. Scans still start only
+when an administrator presses **Rescan**, the **Scan network** button or calls
+the `ha_network_map.scan` service — use an automation (below) for periodic scans.
+
+**Polski:** W opcjach integracji można ustawić okres odświeżania listy urządzeń
+(5–600 s, domyślnie 5 s). Zmiana działa bez restartu Home Assistant. Odświeżanie
+nie skanuje sieci; okresowe skanowanie ustawisz automatyzacją.
 
 ## Services
 
@@ -275,8 +314,11 @@ action:
   `include_public_ips: true` also permits connections to public addresses;
   the destination then sees the HA host's network address. No application
   payload, credentials or telemetry are sent by the probe.
-- The card uses browser `localStorage` for intro dismissal, bindings, hidden
-  device IDs and categories. Scan results are not persisted in the browser.
+- The card uses browser `localStorage` for intro dismissal, bindings,
+  categories and hidden devices of users who are not administrators. Devices
+  hidden by an administrator are stored in Home Assistant
+  (`.storage/ha_network_map.hidden_devices`). Scan results are not persisted in
+  the browser.
 - No telemetry, no analytics, no CDN-hosted assets.
 
 ## FAQ

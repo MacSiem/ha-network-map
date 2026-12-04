@@ -9,5 +9,64 @@
     "abort": {
       "single_instance_allowed": "Only a single instance of this integration is allowed."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Network Map options",
+        "description": "Open Network Map cards re-read the device list from Home Assistant after changes, at most once per this interval. Reading never probes the network; scans run only when an administrator starts one.",
+        "data": {
+          "refresh_interval": "Device list refresh interval (seconds)"
+        },
+        "data_description": {
+          "refresh_interval": "Between 5 and 600 seconds. Changes apply to open cards on their next read, without restarting Home Assistant."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "devices": {
+        "name": "Devices"
+      },
+      "online": {
+        "name": "Online"
+      },
+      "offline": {
+        "name": "Offline"
+      },
+      "last_successful_scan": {
+        "name": "Last successful scan"
+      }
+    },
+    "button": {
+      "scan": {
+        "name": "Scan network"
+      }
+    }
+  },
+  "services": {
+    "scan": {
+      "name": "Scan network",
+      "description": "Probe TCP reachability for every Home Assistant-known device with an IP, from the Home Assistant host itself. Only private addresses (RFC1918 / loopback / link-local) are probed unless include_public_ips is enabled. Probes are throttled by max_concurrent and skipped when a scan is already in progress.",
+      "fields": {
+        "ports": {
+          "name": "Ports",
+          "description": "Optional list of TCP ports to probe per device. Defaults to a smart-home-friendly set (80, 443, 8123, 6053, 1883, 8883, 554, 22, 631)."
+        },
+        "timeout": {
+          "name": "Timeout (seconds)",
+          "description": "Per-port connect timeout."
+        },
+        "max_concurrent": {
+          "name": "Max concurrent probes",
+          "description": "Upper bound on in-flight TCP connect attempts."
+        },
+        "include_public_ips": {
+          "name": "Include public IPs",
+          "description": "Allow probing addresses outside RFC1918. Off by default — leave off unless you understand the implications."
+        }
+      }
+    }
   }
 }

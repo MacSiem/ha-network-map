@@ -17,16 +17,23 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
+    CONF_REFRESH_INTERVAL,
     DATA_FRONTEND_REGISTERED,
+    DATA_HIDDEN,
     DATA_PANEL_REGISTERED,
+    DATA_REFRESH_INTERVAL,
     DATA_SCANNER,
     DATA_WS_REGISTERED,
+    DEFAULT_REFRESH_INTERVAL_SECONDS,
     DOMAIN,
+    MAX_REFRESH_INTERVAL_SECONDS,
+    MIN_REFRESH_INTERVAL_SECONDS,
 )
 from .frontend import (
     async_register_card, async_register_panel, async_register_static,
     async_unregister_card, async_unregister_panel,
 )
+from .hidden_devices import HiddenDevices
 from .scanner import NetworkScanner
 from .scan_history_store import ScanHistory
 from .websocket_api import SCAN_FIELDS, async_register_commands
@@ -35,6 +42,21 @@ _LOGGER = logging.getLogger(__name__)
 DATA_LIFECYCLE_LOCK = "ha_network_map_lifecycle_lock"
 DATA_FRONTEND_CLEANUP_PENDING = "_frontend_cleanup_pending"
 PLATFORMS = ["sensor", "button"]
+
+
+def refresh_interval_from_options(options) -> int:
+    """Validated card re-read interval; invalid stored values fall back to the default."""
+    value = (options or {}).get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL_SECONDS)
+    if type(value) is float and value.is_integer():
+        value = int(value)
+    if type(value) is not int or not MIN_REFRESH_INTERVAL_SECONDS <= value <= MAX_REFRESH_INTERVAL_SECONDS:
+        return DEFAULT_REFRESH_INTERVAL_SECONDS
+    return value
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Apply changed options in place; open cards pick them up on their next read."""
+    hass.data.setdefault(DOMAIN, {})[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
 
 
 def _lifecycle_lock(hass: HomeAssistant) -> asyncio.Lock:
@@ -55,7 +77,12 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     history = ScanHistory(hass)
     await history.async_load()
     bucket["scan_history"] = history
-    bucket[DATA_SCANNER] = NetworkScanner(hass, history=history)
+    hidden = HiddenDevices(hass)
+    await hidden.async_load()
+    bucket[DATA_HIDDEN] = hidden
+    bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
+    bucket[DATA_SCANNER] = NetworkScanner(hass, history=history, hidden=hidden)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     if not bucket.get(DATA_WS_REGISTERED):
         async_register_commands(hass)
@@ -100,6 +127,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         history = bucket.pop("scan_history", None)
         if history is not None:
             await history.async_close()
+        bucket.pop(DATA_HIDDEN, None)
+        bucket.pop(DATA_REFRESH_INTERVAL, None)
         if bucket.pop(DATA_PANEL_REGISTERED, False):
             async_unregister_panel(hass)
         if bucket.get(DATA_FRONTEND_REGISTERED):

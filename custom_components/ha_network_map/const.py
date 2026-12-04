@@ -1,5 +1,5 @@
 DOMAIN = "ha_network_map"
-VERSION = "5.3.0"
+VERSION = "5.3.1"
 CARD_FILENAME = "ha-network-map.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 STATIC_URL_BASE = f"/{DOMAIN}"
@@ -18,8 +18,16 @@ CONF_PORTS = "ports"
 CONF_PROBE_TIMEOUT = "probe_timeout"
 CONF_MAX_CONCURRENT = "max_concurrent"
 CONF_INCLUDE_PUBLIC = "include_public_ips"
+# How often open cards re-read the device list after Home Assistant changes.
+# Reads never probe the network; scans stay explicit (service, button, card).
+CONF_REFRESH_INTERVAL = "refresh_interval"
+DEFAULT_REFRESH_INTERVAL_SECONDS = 5
+MIN_REFRESH_INTERVAL_SECONDS = 5
+MAX_REFRESH_INTERVAL_SECONDS = 600
 
 DATA_SCANNER = "scanner"
+DATA_HIDDEN = "hidden_devices"
+DATA_REFRESH_INTERVAL = "refresh_interval"
 DATA_FRONTEND_REGISTERED = "_frontend_registered"
 DATA_PANEL_REGISTERED = "_panel_registered"
 DATA_WS_REGISTERED = "_ws_registered"

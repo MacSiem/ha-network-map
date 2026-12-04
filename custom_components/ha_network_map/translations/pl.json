@@ -9,5 +9,64 @@
     "abort": {
       "single_instance_allowed": "Dozwolona jest tylko jedna instancja tej integracji."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcje Network Map",
+        "description": "Otwarte karty Network Map po zmianach odczytują listę urządzeń z Home Assistant najwyżej raz na ten okres. Odczyt nigdy nie skanuje sieci; skanowanie uruchamia tylko administrator.",
+        "data": {
+          "refresh_interval": "Okres odświeżania listy urządzeń (sekundy)"
+        },
+        "data_description": {
+          "refresh_interval": "Od 5 do 600 sekund. Zmiana działa w otwartych kartach przy następnym odczycie, bez restartu Home Assistant."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "devices": {
+        "name": "Urządzenia"
+      },
+      "online": {
+        "name": "Dostępne"
+      },
+      "offline": {
+        "name": "Niedostępne"
+      },
+      "last_successful_scan": {
+        "name": "Ostatni udany skan"
+      }
+    },
+    "button": {
+      "scan": {
+        "name": "Skanuj sieć"
+      }
+    }
+  },
+  "services": {
+    "scan": {
+      "name": "Skanuj sieć",
+      "description": "Sprawdza dostępność TCP każdego znanego Home Assistant urządzenia z adresem IP, z hosta Home Assistant. Skanowane są tylko adresy prywatne (RFC1918 / loopback / link-local), chyba że włączono include_public_ips. Liczbę prób ogranicza max_concurrent; żądanie jest pomijane, gdy skan już trwa.",
+      "fields": {
+        "ports": {
+          "name": "Porty",
+          "description": "Opcjonalna lista portów TCP sprawdzanych na każdym urządzeniu. Domyślnie zestaw dla inteligentnego domu (80, 443, 8123, 6053, 1883, 8883, 554, 22, 631)."
+        },
+        "timeout": {
+          "name": "Limit czasu (sekundy)",
+          "description": "Limit czasu połączenia z jednym portem."
+        },
+        "max_concurrent": {
+          "name": "Maks. równoczesnych prób",
+          "description": "Górny limit jednoczesnych prób połączeń TCP."
+        },
+        "include_public_ips": {
+          "name": "Uwzględnij publiczne IP",
+          "description": "Pozwala sprawdzać adresy spoza RFC1918. Domyślnie wyłączone — nie włączaj bez zrozumienia skutków."
+        }
+      }
+    }
   }
 }

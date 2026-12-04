@@ -11,9 +11,9 @@ from .native import NetworkMapNativeEntity
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     scanner = hass.data[DOMAIN][DATA_SCANNER]
     async_add_entities([
-        NetworkMapCountSensor(hass, entry, "devices", "Devices", "device_count", scanner),
-        NetworkMapCountSensor(hass, entry, "online", "Online", "reachable", scanner),
-        NetworkMapCountSensor(hass, entry, "offline", "Offline", "unreachable", scanner),
+        NetworkMapCountSensor(hass, entry, "devices", "device_count", scanner),
+        NetworkMapCountSensor(hass, entry, "online", "reachable", scanner),
+        NetworkMapCountSensor(hass, entry, "offline", "unreachable", scanner),
         NetworkMapLastScanSensor(hass, entry, scanner),
     ])
 
@@ -24,9 +24,10 @@ class NetworkMapCountSensor(NetworkMapNativeEntity, SensorEntity):
     _attr_native_unit_of_measurement = "devices"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, hass, entry, key, name, status_key, scanner) -> None:
+    def __init__(self, hass, entry, key, status_key, scanner) -> None:
         super().__init__(hass, entry, key, scanner)
-        self._attr_name = name
+        # Names come from translations (EN/PL); unique_id stays f"{entry_id}_{key}".
+        self._attr_translation_key = key
         self._status_key = status_key
 
     @property
@@ -40,7 +41,7 @@ class NetworkMapCountSensor(NetworkMapNativeEntity, SensorEntity):
 class NetworkMapLastScanSensor(NetworkMapNativeEntity, SensorEntity):
     """Timestamp of the last successfully completed explicit scan."""
 
-    _attr_name = "Last successful scan"
+    _attr_translation_key = "last_successful_scan"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     def __init__(self, hass, entry, scanner) -> None:
