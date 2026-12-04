@@ -47,7 +47,7 @@ const _escBase = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/
 const _esc = (s) => _escBase(_asText(s));
 const SUPPORT_DISMISSED_KEY = 'ha-network-map-support-dismissed';
 const supportDismissed = () => { try { return localStorage.getItem(SUPPORT_DISMISSED_KEY) === '1'; } catch (_) { return false; } };
-const ownDonateFooter = () => `<section class="donate-section" data-source="own-card" style="margin:8px 0 0;padding:4px 0;background:none;border:0;box-shadow:none;min-height:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-direction:row;justify-content:flex-start;text-align:left"><a href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--secondary-text-color,#64748b);font-weight:400;text-decoration:underline">Optional support for HA Tools</a><button type="button" class="support-dismiss" aria-label="Dismiss support link" style="margin-left:auto;padding:2px 6px;min-height:0;line-height:1;border:0;background:none;color:var(--secondary-text-color,#64748b);cursor:pointer">×</button></section>`;
+const ownDonateFooter = (label, dismissLabel) => `<section class="donate-section" data-source="own-card" style="margin:8px 0 0;padding:4px 0;background:none;border:0;box-shadow:none;min-height:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-direction:row;justify-content:flex-start;text-align:left"><a href="https://buymeacoffee.com/macsiem" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--secondary-text-color,#64748b);font-weight:400;text-decoration:underline">${_esc(label)}</a><button type="button" class="support-dismiss" aria-label="${_esc(dismissLabel)}" style="margin-left:auto;padding:2px 6px;min-height:0;line-height:1;border:0;background:none;color:var(--secondary-text-color,#64748b);cursor:pointer">×</button></section>`;
 
 /* ===== HA Tools split — inline shared infrastructure ===== */
 // Bento Design System CSS (inline copy — keeps tool standalone)
@@ -883,6 +883,7 @@ class HaNetworkMap extends HTMLElement {
   static get _translations() {
     return {
       en: {
+        supportLabel: 'Optional support for HA Tools', supportDismiss: 'Dismiss support link',
         // Tabs
         comparisonTab: 'Scan comparison', comparisonAdmin: 'An administrator can view private saved scan history.', comparisonRead: 'Read saved scans', comparisonLoading: 'Reading saved scans…', comparisonBefore: 'Earlier scan', comparisonAfter: 'Current saved scan', comparisonSource: 'Source', comparisonMethod: 'Method', comparisonScope: 'Configured scope', comparisonCoverage: 'Coverage', comparisonCounts: 'Targets / completed / discovered / eligible', comparisonSkipped: 'Skipped', comparisonUnknown: 'Identity unknown', comparisonNoData: 'Two completed saved scans are needed. Opening this view does not start a scan.', comparisonAbsence: 'Not in this scan does not mean offline. TCP no-response can mean timeout or filtering.', comparisonReasons: 'Limitations', comparisonNew: 'New in scan', comparisonMissing: 'Not in this scan', comparisonIp: 'IP changed', comparisonSame: 'Same IP', comparisonUnknownRow: 'Unknown', comparisonFull: 'Full', comparisonPartial: 'Partial', comparisonOldIp: 'Earlier IP', comparisonNewIp: 'Current IP', comparisonTCP: 'TCP response / open ports', comparisonIdentity: 'Stable identity', comparisonDetails: 'Scan record details', comparisonStatus: 'History status', devicesTab: 'Devices', topologyTab: 'Topology', subnetsTab: 'Subnets', bindingsTab: 'Bindings',
         // Devices tab
@@ -917,6 +918,7 @@ class HaNetworkMap extends HTMLElement {
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
       pl: {
+        supportLabel: 'Opcjonalne wsparcie dla HA Tools', supportDismiss: 'Ukryj link wsparcia',
         // Tabs
         comparisonTab: 'Porównanie skanów', comparisonAdmin: 'Administrator może odczytać prywatną historię zapisanych skanów.', comparisonRead: 'Odczytaj zapisane skany', comparisonLoading: 'Odczytywanie zapisanych skanów…', comparisonBefore: 'Wcześniejszy skan', comparisonAfter: 'Bieżący zapisany skan', comparisonSource: 'Źródło', comparisonMethod: 'Metoda', comparisonScope: 'Skonfigurowany zakres', comparisonCoverage: 'Pokrycie', comparisonCounts: 'Cele / ukończone / odkryte / kwalifikujące się', comparisonSkipped: 'Pominięte', comparisonUnknown: 'Niepewna tożsamość', comparisonNoData: 'Potrzebne są dwa ukończone zapisane skany. Otwarcie widoku nie uruchamia skanowania.', comparisonAbsence: 'Brak w tym skanie nie oznacza offline. Brak odpowiedzi TCP może oznaczać timeout lub filtrowanie.', comparisonReasons: 'Ograniczenia', comparisonNew: 'Nowe w skanie', comparisonMissing: 'Brak w tym skanie', comparisonIp: 'Zmiana IP', comparisonSame: 'Ten sam IP', comparisonUnknownRow: 'Nieznane', comparisonFull: 'Pełne', comparisonPartial: 'Częściowe', comparisonOldIp: 'Wcześniejszy IP', comparisonNewIp: 'Bieżący IP', comparisonTCP: 'Odpowiedź TCP / otwarte porty', comparisonIdentity: 'Stały identyfikator', comparisonDetails: 'Szczegóły pomiaru', comparisonStatus: 'Stan historii', devicesTab: 'Urządzenia', topologyTab: 'Topologia', subnetsTab: 'Sieci', bindingsTab: 'Powiązania',
         // Devices tab
@@ -1857,7 +1859,7 @@ class HaNetworkMap extends HTMLElement {
       content +
       '</div>';
 
-    const support = this._hass?.user?.is_admin && this.config?.show_support !== false && !supportDismissed() ? ownDonateFooter() : '';
+    const support = this._hass?.user?.is_admin && this.config?.show_support !== false && !supportDismissed() ? ownDonateFooter(this._t('supportLabel'), this._t('supportDismiss')) : '';
     this._renderedLang = this._lang;
     this._renderedCanScan = this._canScan();
     if (this._lastHtml === html + support) { _bindFamilyNavigation(this); _bindFamilyRecords(this); return; }
