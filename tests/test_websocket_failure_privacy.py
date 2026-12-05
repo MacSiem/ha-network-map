@@ -42,11 +42,11 @@ class WebsocketFailurePrivacy(unittest.IsolatedAsyncioTestCase):
 
     async def test_success_returns_scanner_result_without_a_warning(self):
         for name, method, result, expected, message in (
-            ('_ws_list', 'list_devices', [], {'devices': [], 'refresh_interval': 5}, {'id': 17, 'include_non_network': False}),
+            ('_ws_list', 'list_devices', [], {'devices': [], 'refresh_interval': 5, 'last_scan_finished_at': None}, {'id': 17, 'include_non_network': False}),
             ('_ws_scan', 'scan', {'queued': True}, {'queued': True}, {'id': 18, 'timeout': 1, 'max_concurrent': 2, 'include_public_ips': False}),
         ):
             with self.subTest(handler=name):
-                scanner = SimpleNamespace(**{method: AsyncMock(return_value=result)})
+                scanner = SimpleNamespace(**{method: AsyncMock(return_value=result)}, last_scan_finished_at=None)
                 connection = SimpleNamespace(send_error=Mock(), send_result=Mock())
                 with self.assertNoLogs(LOGGER):
                     await handler(name, scanner)(object(), connection, message)

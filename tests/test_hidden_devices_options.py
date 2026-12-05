@@ -200,7 +200,7 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
             calls.append(kwargs)
             return []
 
-        scanner = SimpleNamespace(list_devices=list_devices)
+        scanner = SimpleNamespace(list_devices=list_devices, last_scan_finished_at=1764930600.0)
         handler = self._handler("_ws_list", _scanner=lambda hass: scanner)
         for admin, expected_error in ((False, True), (True, False)):
             connection = SimpleNamespace(user=SimpleNamespace(is_admin=admin), send_error=Mock(), send_result=Mock())
@@ -209,7 +209,9 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
                 connection.send_error.assert_called_once_with(1, "unauthorized", "Administrator permission is required")
                 connection.send_result.assert_not_called()
             else:
-                connection.send_result.assert_called_once_with(1, {"devices": [], "refresh_interval": 30})
+                connection.send_result.assert_called_once_with(
+                    1, {"devices": [], "refresh_interval": 30, "last_scan_finished_at": 1764930600.0}
+                )
         self.assertEqual(calls, [{"include_non_network": False, "include_hidden": True}])
 
     async def test_set_hidden_persists_and_refreshes_counts(self):

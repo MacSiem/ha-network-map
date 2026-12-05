@@ -134,6 +134,26 @@ def _ip_from_url(value: str | None) -> str | None:
     return _normalize_ip(host)
 
 
+def _is_listed(device: Device, include_non_network: bool) -> bool:
+    """Whether ``list_devices`` shows this device (before the hidden filter)."""
+    return bool(
+        device.ip or device.mac or (include_non_network and device.kind != "service")
+    )
+
+
+def _registry_devices(reg: Any) -> Iterable[Any]:
+    """Yield every device registry entry without the deprecated mapping access.
+
+    Since Home Assistant 2026.9, iterating ``DeviceRegistry.devices`` yields the
+    entries and mapping access (``.values()``, subscription) is deprecated and
+    breaks in 2027.9. Older releases expose a plain mapping whose iteration
+    yields device ids; only there are entries looked up by id.
+    """
+    devices = reg.devices
+    for item in devices:
+        yield devices[item] if isinstance(item, str) else item
+
+
 class NetworkScanner:
     """Read HA's view of the network; optionally probe TCP reachability."""
 
@@ -181,7 +201,7 @@ class NetworkScanner:
                 device.open_ports = old.open_ports.copy()
         rows = []
         for d in self._devices.values():
-            if not (d.ip or d.mac or (include_non_network and d.kind != "service")):
+            if not _is_listed(d, include_non_network):
                 continue
             row = d.to_dict()
             hidden = self._is_hidden(row)
@@ -191,6 +211,11 @@ class NetworkScanner:
                 row["hidden"] = hidden
             rows.append(row)
         return sorted(rows, key=lambda r: (r.get("ip") or "zzz", r.get("name") or ""))
+
+    @property
+    def last_scan_finished_at(self) -> float | None:
+        """Unix time of the last completed scan (any caller), or None."""
+        return self._last_scan_finished_at
 
     def _is_hidden(self, row: dict[str, Any]) -> bool:
         return self._hidden is not None and self._hidden.is_hidden(row)
@@ -395,10 +420,13 @@ class NetworkScanner:
         self._event_baseline = identities, fingerprint
 
     def get_status(self) -> dict[str, Any]:
-        # Counts (and the sensors built on them) leave hidden devices out.
+        # Counts (and the sensors built on them) cover exactly the devices the
+        # map lists by default: addressed (IP or MAC) and not hidden. Addressless
+        # registry/service records never appear on the map, so they never count.
         visible = [
             d for d in self._devices.values()
-            if not self._is_hidden({"device_id": d.device_id, "mac": d.mac, "key": d.key})
+            if _is_listed(d, False)
+            and not self._is_hidden({"device_id": d.device_id, "mac": d.mac, "key": d.key})
         ]
         reachable = sum(1 for d in visible if d.reachable is True)
         unreachable = sum(1 for d in visible if d.reachable is False)
@@ -435,7 +463,7 @@ class NetworkScanner:
             if entry.device_id:
                 ent_by_device.setdefault(entry.device_id, []).append(entry.entity_id)
 
-        for d in reg.devices.values():
+        for d in _registry_devices(reg):
             mac = next(
                 (
                     _normalize_mac(c[1])

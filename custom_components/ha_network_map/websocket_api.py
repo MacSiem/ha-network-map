@@ -77,15 +77,22 @@ async def _ws_list(
     if include_hidden and not connection.user.is_admin:
         connection.send_error(msg["id"], "unauthorized", "Administrator permission is required")
         return
+    scanner = _scanner(hass)
     try:
-        devices = await _scanner(hass).list_devices(
+        devices = await scanner.list_devices(
             include_non_network=msg["include_non_network"], include_hidden=include_hidden
         )
     except Exception:  # pragma: no cover - defensive
         _LOGGER.warning("Device list read failed")
         connection.send_error(msg["id"], "list_failed", "Device list read failed")
         return
-    connection.send_result(msg["id"], {"devices": devices, "refresh_interval": _refresh_interval(hass)})
+    # The last completed server scan lets every card show the real scan state
+    # (not only its own browser's last action) without an extra request.
+    connection.send_result(msg["id"], {
+        "devices": devices,
+        "refresh_interval": _refresh_interval(hass),
+        "last_scan_finished_at": scanner.last_scan_finished_at,
+    })
 
 
 @websocket_api.websocket_command(

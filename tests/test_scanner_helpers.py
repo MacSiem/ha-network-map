@@ -233,6 +233,88 @@ class RegistryDiscoveryTests(unittest.TestCase):
             dr.async_get, er.async_get = old_dr, old_er
 
 
+class _EntriesOnlyRegistryView:
+    """Home Assistant 2026.9+ ``DeviceRegistry.devices``: iterate for entries.
+
+    Mapping access (``.values()``, subscription, ``.get()``...) is deprecated
+    and stops working in 2027.9; this fake fails the test on any such use.
+    """
+
+    def __init__(self, entries):
+        self._entries = list(entries)
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def __len__(self):
+        return len(self._entries)
+
+    def __getitem__(self, key):
+        raise AssertionError("device_registry.devices used as a mapping")
+
+    def __contains__(self, key):
+        raise AssertionError("device_registry.devices used as a mapping")
+
+    def __getattr__(self, name):
+        raise AssertionError(f"device_registry.devices.{name}() is deprecated")
+
+
+def _registry_entry(device_id, connections=(), url=None, name=None):
+    return types.SimpleNamespace(
+        id=device_id, connections=set(connections), configuration_url=url,
+        name=name or device_id, name_by_user=None, manufacturer=None, model=None,
+    )
+
+
+class RegistryIterationAndCountTests(unittest.TestCase):
+    def run_with_registry(self, devices, hidden=None):
+        fake_hass = types.SimpleNamespace(
+            data={}, states=types.SimpleNamespace(async_all=lambda domain: []),
+        )
+        dr = sys.modules["homeassistant.helpers.device_registry"]
+        er = sys.modules["homeassistant.helpers.entity_registry"]
+        old_dr, old_er = dr.async_get, er.async_get
+        dr.async_get = lambda hass: types.SimpleNamespace(devices=devices)
+        er.async_get = lambda hass: types.SimpleNamespace(entities={})
+        try:
+            network = scanner.NetworkScanner(fake_hass, hidden=hidden)
+            return network, asyncio.run(network.list_devices())
+        finally:
+            dr.async_get, er.async_get = old_dr, old_er
+
+    def test_registry_is_iterated_without_deprecated_mapping_access(self):
+        entries = [
+            _registry_entry("router", [("mac", "02:00:00:00:00:01")]),
+            _registry_entry("nas", url="http://192.168.1.20:5000"),
+            _registry_entry("service"),
+        ]
+        _, rows = self.run_with_registry(_EntriesOnlyRegistryView(entries))
+        self.assertEqual({row["device_id"] for row in rows}, {"router", "nas"})
+
+    def test_older_mapping_registry_still_works(self):
+        entries = {"router": _registry_entry("router", [("mac", "02:00:00:00:00:01")])}
+        _, rows = self.run_with_registry(entries)
+        self.assertEqual([row["device_id"] for row in rows], ["router"])
+
+    def test_device_count_matches_the_listed_devices(self):
+        class Hidden:
+            @staticmethod
+            def is_hidden(row):
+                return row.get("device_id") == "hidden"
+
+        entries = [
+            _registry_entry("router", [("mac", "02:00:00:00:00:01")]),
+            _registry_entry("nas", url="http://192.168.1.20:5000"),
+            _registry_entry("hidden", [("mac", "02:00:00:00:00:02")]),
+            _registry_entry("speaker", [("bluetooth", "AA:BB:CC:DD:EE:FF")]),
+        ] + [_registry_entry(f"service{i}") for i in range(68)]
+        network, rows = self.run_with_registry(_EntriesOnlyRegistryView(entries), Hidden())
+        status = network.get_status()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(status["device_count"], len(rows))
+        self.assertEqual(status["with_ip"], 1)
+
+
 class AddressValidationTests(unittest.TestCase):
     def test_mac_requires_hex_digits_not_arbitrary_pairs_or_text(self):
         self.assertIsNone(_normalize_mac("zz:zz:zz:zz:zz:zz"))

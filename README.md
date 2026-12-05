@@ -163,7 +163,10 @@ survive an IP change. **Unbind** removes the local reference.
 ## Entities
 
 The integration provides four native sensors on the Network Map device: device,
-online and offline counts, and the time of the last successful scan. Values are
+online and offline counts, and the time of the last successful scan. The device
+count is the number of devices the map lists by default: devices with an IP or
+MAC address that an administrator has not hidden. Integration and service entries
+without an address are not counted. Values are
 unknown until a scan completes, including when no measurements exist after a
 restart. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
@@ -177,7 +180,12 @@ emitted once when new stable device identities appear. Its payload contains only
 a baseline. Address-class filters let you select all, IP, MAC, or no-address
 devices (MAC means MAC without IP), and the card editor offers optional compact spacing. Category
 choices and the selected filter remain browser-local; hidden devices are described above.
-Entity names are translated (English and Polish); entity IDs and unique IDs are unchanged.
+Entity names are translated (English and Polish). An upgrade keeps your existing
+entity IDs. A new installation gets entity IDs in the Home Assistant language at
+setup time, for example `sensor.network_map_devices` in English but
+`sensor.network_map_urzadzenia` in Polish. Before copying an example that uses an
+entity ID, look up the real ID in **Settings → Devices & services → Network Map →
+entities** (or **Settings → Entities**, search "Network Map").
 
 **Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
@@ -185,19 +193,27 @@ skanowania wartości są nieznane. Przycisk **Scan network** jest domyślnie
 wyłączony; administrator może go włączyć w ustawieniach encji urządzenia.
 Wywołuje on istniejącą usługę administratora z kontekstem osoby wywołującej;
 automatyzacje systemowe podlegają zwykłym zasadom tej usługi. Konfiguracja,
-odczyt sensorów i ustawienia karty nie uruchamiają skanowania. Po porównywalnych
+odczyt sensorów i ustawienia karty nie uruchamiają skanowania. Sensor liczby
+urządzeń liczy urządzenia, które mapa domyślnie pokazuje: z adresem IP lub MAC,
+nieukryte przez administratora; wpisy integracji i usług bez adresu nie są
+liczone. Po porównywalnych
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są
 dostępne w karcie; filtr i kategorie urządzeń są lokalne dla przeglądarki. Nazwy
-encji są tłumaczone (angielski i polski); identyfikatory encji się nie zmieniają.
+encji są tłumaczone (angielski i polski). Aktualizacja zachowuje istniejące
+identyfikatory encji. Nowa instalacja tworzy je w języku Home Assistant z chwili
+konfiguracji, np. `sensor.network_map_urzadzenia` po polsku zamiast
+`sensor.network_map_devices`. Przed skopiowaniem przykładu z identyfikatorem encji
+sprawdź właściwy identyfikator w **Ustawienia → Urządzenia oraz usługi → Network
+Map → encje** (lub **Ustawienia → Encje**, wyszukaj „Network Map”).
 
 Device and reachability data also live in the integration's in-memory state and
 are read by the card over the WebSocket commands below. Completed scan history is stored separately in Home Assistant:
 
 | WebSocket command | Access | Description |
 |---|---|---|
-| `ha_network_map/list_devices` | Any logged-in user | Current device map without hidden devices, no network probe; `include_hidden: true` is admin only |
+| `ha_network_map/list_devices` | Any logged-in user | Current device map without hidden devices and the time of the last completed scan, no network probe; `include_hidden: true` is admin only |
 | `ha_network_map/status` | Any logged-in user | Last-scan timestamps + device/reachable counts |
 | `ha_network_map/scan` | Admin only | Triggers a fresh TCP reachability probe from the HA host |
 | `ha_network_map/scan_history` | Admin only | Metadata for retained completed scans, without probing |
@@ -280,7 +296,10 @@ then reload the browser. No manual history migration is needed. Existing device
 preferences, tracker bindings and user-managed dashboard resources are preserved.
 Unknown or damaged history is reported as unavailable and is not silently reset.
 
-A scan’s **Success** confirms that the scan completed and the device list was
+Before you start a scan in this browser, the status line shows the last
+successful scan Home Assistant completed (from any browser, the button, the
+service or an automation), or **Not checked** if none has completed since Home
+Assistant started. A scan’s **Success** confirms that the scan completed and the device list was
 read. It does not mean every device is reachable. **Partial** means the scan
 completed but the list could not be refreshed; **Retry** only reads that list.
 A busy or unconfirmed response never triggers an automatic repeat scan.

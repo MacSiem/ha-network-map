@@ -883,6 +883,7 @@ class HaNetworkMap extends HTMLElement {
     this._scanInProgress = false;
     this._scanProgress = { current: 0, total: 0 };
     this._lastScanTime = null;
+    this._serverScanAt = null; // last completed server scan (any user/browser), ms
     this._listError = false;
     this._scanError = null;
     this._scanAction = { state: 'not_checked', reason: null };
@@ -953,7 +954,7 @@ class HaNetworkMap extends HTMLElement {
         hiddenLocalHint: 'Hiding applies only in this browser. An administrator can hide a device for everyone.',
         hiddenSaveFailed: 'The hidden device choice could not be saved. Try again.',
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
-        entity: 'Entity', scanned: 'Last scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
+        entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
@@ -991,7 +992,7 @@ class HaNetworkMap extends HTMLElement {
         hiddenLocalHint: 'Ukrycie działa tylko w tej przeglądarce. Administrator może ukryć urządzenie dla wszystkich.',
         hiddenSaveFailed: 'Nie udało się zapisać ukrycia urządzenia. Spróbuj ponownie.',
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
-        entity: 'Encja', scanned: 'Ostatni skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
+        entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
       }
@@ -1065,6 +1066,7 @@ class HaNetworkMap extends HTMLElement {
       this._deviceRegistry = [];
       this._scanResults = {};
       this._lastScanTime = null;
+      this._serverScanAt = null;
       this._listError = false;
       this._scanError = null;
       this.selectedDevice = null;
@@ -1507,6 +1509,11 @@ class HaNetworkMap extends HTMLElement {
         if (!Array.isArray(res?.devices) || res.devices.some(d => !d || typeof d !== 'object' || Array.isArray(d))) throw { code: 'invalid_response' };
         const interval = res.refresh_interval;
         if (Number.isInteger(interval) && interval >= 5 && interval <= 600) this._refreshIntervalSeconds = interval;
+        // Server scan state rides on the regular device read (no extra polling),
+        // so the status badge reflects scans started anywhere, not only here.
+        const finished = res.last_scan_finished_at;
+        this._serverScanAt = Number.isFinite(finished) && finished > 0 ? Math.floor(finished * 1000) : null;
+        if (this._serverScanAt && !(this._lastScanTime >= this._serverScanAt)) this._lastScanTime = this._serverScanAt;
         const list = res.devices;
         this._integrationDevices = list;
         const reachMap = {};
@@ -1912,6 +1919,17 @@ class HaNetworkMap extends HTMLElement {
     return t === 'INPUT' || t === 'TEXTAREA';
   }
 
+  _scanActionHtml(ui) {
+    const action = this._scanAction?.state || 'not_checked';
+    // Without an outcome from this browser, show the server's last completed
+    // scan instead of "Not checked" (a scan may have run from elsewhere).
+    if (action === 'not_checked' && this._serverScanAt) {
+      const when = new Intl.DateTimeFormat(this._lang === 'pl' ? 'pl-PL' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(this._serverScanAt));
+      return ui.statusHtml('success') + ' ' + _esc(this._t('lastSuccessfulScan') + ' ' + when);
+    }
+    return ui.statusHtml(action) + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '');
+  }
+
   _renderSegments() {
     // Ordered [key, html]; each html is one element marked data-nm-seg=key, so
     // a background refresh replaces only the segments whose markup changed.
@@ -1943,7 +1961,7 @@ class HaNetworkMap extends HTMLElement {
     if (!this._canScan()) segments.push(['notice', '<div role="status" data-nm-seg="notice" style="margin:8px 12px;padding:10px 14px;font-size:13px;">' + _esc(this._t('scanAdminRequired')) + '</div>']);
     if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
     if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
-    segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + ui.statusHtml(this._scanAction?.state || 'not_checked') + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '') + '</div>']);
+    segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + this._scanActionHtml(ui) + '</div>']);
     segments.push(...content);
     if (this._scanInProgress) segments.push(['overlay', _nmSeg('overlay', this._renderScanOverlay())]);
     return segments;

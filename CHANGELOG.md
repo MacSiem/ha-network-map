@@ -6,10 +6,13 @@
 - A running scan now keeps the current map visible underneath its progress overlay.
 - Devices hidden by an administrator are saved in Home Assistant and hidden for every user, browser and the device count sensors. Administrators can show them again with **Show hidden**; hidden choices from an administrator's browser move into Home Assistant automatically. Other users can still hide devices in their own browser.
 - New integration option: device list refresh interval (5–600 seconds, default 5). Changes apply without restarting Home Assistant.
-- Entity, option and scan service names are translated into Polish; entity IDs are unchanged.
+- Entity, option and scan service names are translated into Polish. Upgrades keep existing entity IDs; new installations get entity IDs in the Home Assistant language (the README says where to look them up).
 - The card no longer depends on a browser feature missing before Safari 15.4 (older iPhones, iPads and companion-app web views), is listed only once in the card picker and checks the dark theme only when the Home Assistant theme changes.
 - On narrow cards and phones, text wraps between words and status badges stay on one line; narrow layout also follows the card width in dashboard sections.
 - Polish label for the optional support link.
+- The Devices sensor now counts exactly the devices the map lists (with an IP or MAC address, not hidden) instead of every Home Assistant integration and service entry.
+- The status line above the device list shows the last successful scan from Home Assistant, including scans started from another browser, the button, the service or an automation, instead of "Not checked".
+- Prepared for Home Assistant 2027.9: the device list no longer uses a device registry access that Home Assistant deprecated, so the deprecation warning is gone from the log.
 
 ## 5.3.0 (2026-12-01)
 
