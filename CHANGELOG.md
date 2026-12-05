@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.3.1 (Unreleased)
+## 5.3.1 (2026-12-05)
 
 - Live updates no longer redraw the whole map: unchanged data leaves the card untouched, and changed devices update only their part, keeping scroll position, focus, typed search text, open rows and the selected device.
 - A running scan now keeps the current map visible underneath its progress overlay.
