@@ -1,6 +1,6 @@
 # Network Map
 
-![Network Map](banner.png)
+![Network Map — devices on your home network](banner.png)
 
 Visualize the devices Home Assistant already knows about, and probe their
 reachability from the Home Assistant host itself — not from your browser.
