@@ -17,6 +17,18 @@ test('card bundle carries the exact shared card layout module with its source ha
   const recorded = source.match(/^\/\/ Provenance: ha-tools-shared shared\/ha-tools-card-layout\.js 1\.0\.0 SHA256 ([0-9a-f]{64})\n\/\/ HA_CARD_LAYOUT_START$/m);
   assert.ok(recorded, 'provenance line required');
   assert.equal(recorded[1], createHash('sha256').update(shared).digest('hex'));
+  // ha-tools-shared b75c925: half-width button and tile keep only the main value.
+  assert.equal(recorded[1], '63c748d9cce9dd07af85b92c508cb720ab616bd8aff2348e3fa59c0c72299617');
+});
+
+test('below 240 px button and tile hide the secondary text and keep the main value', () => {
+  const source = readFileSync(join(ROOT, CARD), 'utf8');
+  const rule = source.match(/@container \(max-width:239px\)\{([^}]*)\{display:none\}/);
+  assert.ok(rule, 'narrow container rule required');
+  for (const variant of ['button', 'tile']) {
+    assert.ok(rule[1].includes(`.hat-l[data-variant=${variant}] .hat-l-line .hat-l-secondary`), `${variant} secondary hidden`);
+  }
+  assert.ok(!/hat-l-(?:value|name|main)\b/.test(rule[1]), 'main value stays visible');
 });
 
 test('vendoring the layout module leaves the W4 factory byte range intact', () => {
