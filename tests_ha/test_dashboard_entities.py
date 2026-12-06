@@ -138,21 +138,46 @@ async def test_new_device_is_detected_in_a_home_with_zigbee_devices(hass) -> Non
     # First scan ever: a baseline, no flood of "new" devices.
     assert first.state == "unknown" and first.attributes["coverage"] == "full" and events == []
 
-    # A new laptop that does not answer cannot be proven.
+    # A new laptop that does not answer cannot be proven yet.
     _add_devices(hass, {"Laptop": 4})
     await hass.async_block_till_done()
     await scanner.scan(ports=[80])
     await hass.async_block_till_done()
     state = hass.states.get("binary_sensor.network_map_new_device_detected")
-    assert state.state == "unknown" and state.attributes["coverage"] == "partial" and events == []
+    assert state.state == "off" and state.attributes["coverage"] == "full" and events == []
 
+    # It answers while the known NAS is asleep: reported once.
     silent.clear()
+    silent.add("192.168.1.2")
     await scanner.scan(ports=[80])
     await hass.async_block_till_done()
     state = hass.states.get("binary_sensor.network_map_new_device_detected")
     assert state.state == "on" and state.attributes["new_devices"] == 1
     assert state.attributes["coverage"] == "full"
     assert events == [{"count": 1}]
+
+
+async def test_a_device_asleep_during_the_baseline_scan_wakes_without_an_event(hass) -> None:
+    await _setup(hass)
+    _add_devices(hass, {"Router": 1, "Phone": 2})
+    _add_zigbee(hass, 3)
+    await hass.async_block_till_done()
+    events = []
+    hass.bus.async_listen("ha_network_map_new_device", lambda event: events.append(event.data))
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    asleep = {"192.168.1.2"}
+
+    async def probe(ip, port, timeout):
+        return "down" if ip in asleep else "open"
+
+    scanner._tcp_status = probe
+    await scanner.scan(ports=[80])
+    asleep.clear()
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    state = hass.states.get("binary_sensor.network_map_new_device_detected")
+    assert state.state == "off" and state.attributes["new_devices"] == 0
+    assert events == []
 
 
 SCAN_RESULT = (

@@ -159,20 +159,22 @@ async def test_retention_cleanup_runs_from_lifecycle_not_comparison_open(hass):
     store.async_save.assert_not_awaited()
     await history.async_close()
 
-async def test_restored_new_device_baseline_uses_the_ip_target_rule(hass):
-    def scan(rows,at,no_ip):
-        return build_snapshot(rows,started=at-1,finished=at,ports=(80,),timeout=.7,max_concurrent=16,include_public_ips=False,discovered=len(rows)+no_ip,eligible=len(rows),skipped={"no_ip":no_ip,"public_ip":0,"device_cap":0},reasons=[])
+async def test_restored_new_device_baseline_replays_saved_scans_with_the_live_rule(hass):
+    def scan(rows,at,no_ip=5,cap=0):
+        return build_snapshot(rows,started=at-1,finished=at,ports=(80,),timeout=.7,max_concurrent=16,include_public_ips=False,discovered=len(rows)+no_ip+cap,eligible=len(rows)+cap,skipped={"no_ip":no_ip,"public_ip":0,"device_cap":cap},reasons=[])
     def row(device_id,reachable=True):
-        return {"device_id":device_id,"name":device_id,"mac":None,"ip":"192.0.2.1" if device_id=="a" else "192.0.2.2","reachable":reachable,"open_ports":[80] if reachable else []}
+        return {"device_id":device_id,"name":device_id,"mac":None,"ip":"192.0.2."+str(ord(device_id[0])%200),"reachable":reachable,"open_ports":[80] if reachable else []}
+    policy=((80,),.7,16,False)
     history=ScanHistory(hass);restored=None
     try:
         await history.async_load()
-        # Saved scans with Zigbee devices without an IP qualify as a baseline...
-        assert await history.async_append(scan([row("a")],NOW-20,no_ip=5))=="saved"
-        # ...a newer scan where an IP target did not answer does not.
-        assert await history.async_append(scan([row("a"),row("b",False)],NOW-10,no_ip=5))=="saved"
+        # Baseline scan with Zigbee devices and a sleeping phone: the phone is known.
+        assert await history.async_append(scan([row("a"),row("phone",False)],NOW-30))=="saved"
+        # A new TV that did not answer is not known yet; a capped scan is ignored.
+        assert await history.async_append(scan([row("a"),row("phone"),row("tv",False)],NOW-20))=="saved"
+        assert await history.async_append(scan([row("a"),row("phone"),row("zz")],NOW-10,cap=1))=="saved"
         restored=ScanHistory(hass);await restored.async_load()
-        assert restored.event_baseline()==(frozenset({"device:a"}),((80,),.7,16,False))
+        assert restored.event_baseline()==(frozenset({"device:a","device:phone"}),policy)
     finally:
         await history.async_close()
         if restored is not None:

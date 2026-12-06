@@ -574,24 +574,55 @@ class NativeObservabilityScanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved[-1]["coverage"], "partial")
         self.assertEqual(saved[-1]["skipped"]["no_ip"], 12)
 
-    async def test_an_ip_target_that_did_not_answer_never_reports_a_new_device(self):
+    async def test_only_a_new_device_that_answered_is_reported_and_sleepers_do_not_block(self):
         network, phase, events = self.make_scanner()
         self.add_non_ip_devices(network, count=2)
         await network.scan(ports=[80])
         phase[0] = 1
-        # The new device answers, but a known one timed out: still partial.
+        # The new device answers while a known one timed out: still reported.
         network._tcp_status = lambda ip, *args: asyncio.sleep(0, result="down" if ip == "127.0.0.1" else "open")
         await network.scan(ports=[80])
-        self.assertEqual(events, [])
-        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "partial"})
-        # The new device itself timed out.
+        self.assertEqual(events, [(scanner.EVENT_NEW_DEVICE, {"count": 1})])
+        self.assertEqual(network.observations(), {"new_devices": 1, "unidentified_devices": 0, "coverage": "full"})
+
+    async def test_a_new_device_that_did_not_answer_is_reported_once_it_answers(self):
+        network, phase, events = self.make_scanner()
+        await network.scan(ports=[80])
+        phase[0] = 1
         network._tcp_status = lambda ip, *args: asyncio.sleep(0, result="down" if ip == "127.0.0.2" else "open")
         await network.scan(ports=[80])
         self.assertEqual(events, [])
-        # Partial scans left the 5.3 baseline in place, so the next full scan reports it once.
+        self.assertEqual(network.observations()["new_devices"], 0)
         network._tcp_status = lambda *args: asyncio.sleep(0, result="refused")
         await network.scan(ports=[80])
         self.assertEqual(events, [(scanner.EVENT_NEW_DEVICE, {"count": 1})])
+        await network.scan(ports=[80])
+        self.assertEqual(len(events), 1)
+
+    async def test_a_device_asleep_during_the_baseline_scan_wakes_without_an_event(self):
+        network, phase, events = self.make_scanner()
+        phase[0] = 1
+        network._tcp_status = lambda ip, *args: asyncio.sleep(0, result="down" if ip == "127.0.0.2" else "open")
+        await network.scan(ports=[80])
+        network._tcp_status = lambda *args: asyncio.sleep(0, result="open")
+        await network.scan(ports=[80])
+        self.assertEqual(events, [])
+        self.assertEqual(network.observations()["new_devices"], 0)
+
+    async def test_a_target_without_identity_keeps_the_scan_partial_and_silent(self):
+        network, phase, events = self.make_scanner()
+        await network.scan(ports=[80])
+        phase[0] = 1
+        original = network._merge_registry_sources
+
+        def merge_with_anonymous():
+            original()
+            network._devices["x"] = scanner.Device(key="x", name="X", ip="127.0.0.9")
+
+        network._merge_registry_sources = merge_with_anonymous
+        await network.scan(ports=[80])
+        self.assertEqual(events, [])
+        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 1, "coverage": "partial"})
 
 
 class DashboardObservationTests(unittest.IsolatedAsyncioTestCase):
@@ -620,9 +651,17 @@ class DashboardObservationTests(unittest.IsolatedAsyncioTestCase):
         network._merge_registry_sources = merge_with_zigbee
         await network.scan(ports=[80])
         self.assertEqual(network.observations(), {"new_devices": 0, "unidentified_devices": 0, "coverage": "full"})
-        # A partial scan never claims a count.
+        # A device that does not answer does not make the scan partial either.
         network._tcp_status = lambda *args: asyncio.sleep(0, result="down")
         await network.scan(ports=[80])
+        self.assertEqual(network.observations(), {"new_devices": 0, "unidentified_devices": 0, "coverage": "full"})
+        # A partial scan never claims a count.
+        original_cap = scanner.DEFAULT_MAX_DEVICES_PER_SCAN
+        scanner.DEFAULT_MAX_DEVICES_PER_SCAN = 1
+        try:
+            await network.scan(ports=[80])
+        finally:
+            scanner.DEFAULT_MAX_DEVICES_PER_SCAN = original_cap
         self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "partial"})
 
     async def test_scan_in_progress_is_reported_and_cleared_after_success_and_failure(self):

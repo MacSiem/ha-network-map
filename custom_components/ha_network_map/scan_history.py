@@ -154,24 +154,47 @@ def build_snapshot(rows: list[dict], *, started: float, finished: float, ports, 
 # example Zigbee or Bluetooth) and public addresses outside the private scope.
 NOT_IP_SCAN_TARGETS = frozenset({"no_ip", "public_ip"})
 
-def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, tuple]:
-    """Coverage, stable identities and policy fingerprint for new-device detection.
+def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, frozenset, tuple]:
+    """Coverage, identities, answering identities and policy fingerprint of a scan.
 
-    Shared by the live scan and the baseline restored from saved scans, so the
-    ``ha_network_map_new_device`` event and the New device detected entity use
-    one rule. Coverage counts only the targets this scan policy can probe:
-    devices without an IP and out-of-scope public addresses are left out.
-    Everything else stays partial: incomplete discovery, the device cap, a
-    target without a stable identity, or an IP target that did not answer
-    (timeout or connection error).
+    Coverage counts only the targets this scan policy can probe: devices without
+    an IP and out-of-scope public addresses are left out. It is partial when
+    discovery was incomplete, the device cap was hit or a target has no stable
+    identity. A target that did not answer (timeout or connection error) does
+    not make the scan partial; it only cannot be reported as new itself.
     """
-    complete = all(reason in NOT_IP_SCAN_TARGETS for reason in snapshot["reasons"]) and all(
-        row["reachable"] is True for row in snapshot["records"]
-    )
+    complete = all(reason in NOT_IP_SCAN_TARGETS for reason in snapshot["reasons"])
     identities = frozenset(row["stable_id"] for row in snapshot["records"] if row["stable_id"])
+    answered = frozenset(
+        row["stable_id"] for row in snapshot["records"] if row["stable_id"] and row["reachable"] is True
+    )
     method, scope = snapshot["method"], snapshot["scope"]
     fingerprint = (tuple(method["ports"]), method["timeout"], method["max_concurrent"], scope["include_public_ips"])
-    return ("full" if complete else "partial"), identities, fingerprint
+    return ("full" if complete else "partial"), identities, answered, fingerprint
+
+def advance_new_device_baseline(baseline, snapshot: dict):
+    """Apply one completed scan to the new-device baseline.
+
+    Returns ``(baseline, new_count, coverage)``; ``new_count`` is None when the
+    scan cannot prove anything. Shared by the live ``ha_network_map_new_device``
+    event and the baseline restored from saved scans:
+
+    * a partial scan leaves the baseline unchanged and reports nothing;
+    * the first scan, or one with another measurement policy, sets the baseline
+      from every listed identity, answering or not, and reports nothing, so a
+      device asleep at that time is known when it wakes up;
+    * otherwise only identities that answered this scan themselves and are not
+      in the baseline are new. A newly listed device that did not answer is
+      left out of the baseline so it is reported once it answers.
+    """
+    coverage, identities, answered, fingerprint = new_device_evidence(snapshot)
+    if coverage != "full":
+        return baseline, None, coverage
+    if baseline is None or baseline[1] != fingerprint:
+        return (identities, fingerprint), None, coverage
+    known = baseline[0]
+    unproven = identities - known - answered
+    return (identities - unproven, fingerprint), len(answered - known), coverage
 
 def retain(snapshots: list[dict], now: datetime) -> list[dict]:
     return sorted((deepcopy(s) for s in snapshots if now-MAX_AGE <= _utc(s["finished_at"]) <= now+timedelta(minutes=5)),key=lambda s:_utc(s["finished_at"]),reverse=True)[:MAX_SNAPSHOTS]

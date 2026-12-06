@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store as HAStore
 from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 
-from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, new_device_evidence, _utc
+from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, advance_new_device_baseline, _utc
 
 
 class Store(HAStore):
@@ -168,17 +168,16 @@ class ScanHistory:
         return len(self._retained())
 
     def event_baseline(self):
-        """Return the latest complete, identity-safe baseline for local events.
+        """Return the new-device baseline rebuilt from the retained saved scans.
 
-        It is intentionally not exposed through WebSocket.  A partial capture
-        cannot prove that a device is new, so it is never used for this purpose.
+        It is intentionally not exposed through WebSocket. Saved scans are
+        replayed oldest first with the same rule as live scans, so partial scans
+        are ignored and a device asleep at baseline time stays known.
         """
-        for snapshot in self._retained():
-            coverage, identities, fingerprint = new_device_evidence(snapshot)
-            if coverage != "full":
-                continue
-            return identities, fingerprint
-        return None
+        baseline = None
+        for snapshot in reversed(self._retained()):
+            baseline, _, _ = advance_new_device_baseline(baseline, snapshot)
+        return baseline
 
     def comparison(self,before_id=None,after_id=None):
         rows = self._retained()

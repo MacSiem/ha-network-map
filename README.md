@@ -241,9 +241,11 @@ newly seen device and stays on until the next scan; it is unknown when a scan
 cannot prove it (the first scan, a changed scan policy or partial coverage).
 Coverage counts only the devices the scan can probe: devices without an IP
 address (for example Zigbee or Bluetooth) and public addresses outside the scan
-scope are left out. Coverage is partial when an IP device did not answer
-(timeout or connection error), the device cap was reached, discovery was
-incomplete or a scanned device has no stable identity. Its attributes are counts only:
+scope are left out. Coverage is partial when the device cap was reached,
+discovery was incomplete or a scanned device has no stable identity; a partial
+scan reports nothing. Only a new device that answered the scan itself counts as
+new. Known devices that do not answer (a sleeping phone, a laptop that is off)
+do not block detection and are not reported as new when they wake up. Its attributes are counts only:
 `new_devices`, `unidentified_devices` and `coverage`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
@@ -280,7 +282,9 @@ urządzeń liczy urządzenia, które mapa domyślnie pokazuje: z adresem IP lub 
 nieukryte przez administratora; wpisy integracji i usług bez adresu nie są
 liczone. Pokrycie skanu liczy tylko urządzenia, które skan może sprawdzić:
 urządzenia bez adresu IP (np. Zigbee, Bluetooth) i adresy publiczne poza zakresem
-są pomijane, a brak odpowiedzi urządzenia IP oznacza pokrycie częściowe. Po porównywalnych
+są pomijane. Za nowe uznawane jest tylko urządzenie, które samo odpowiedziało
+na skan; znane urządzenia bez odpowiedzi (uśpiony telefon, wyłączony laptop) nie
+blokują wykrywania. Po porównywalnych
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są

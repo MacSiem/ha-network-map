@@ -25,24 +25,52 @@ def row(device_id, ip, reachable=True):
 
 class NewDeviceEvidenceTests(unittest.TestCase):
     def test_devices_without_ip_and_out_of_scope_addresses_leave_the_denominator(self):
-        snapshot = ip_scan([row("a", "192.0.2.1"), row("b", "192.0.2.2")], no_ip=12, public_ip=1)
+        snapshot = ip_scan([row("a", "192.0.2.1"), row("b", "192.0.2.2", reachable=False)], no_ip=12, public_ip=1)
         # The saved scan itself still reports the skipped devices.
         self.assertEqual((snapshot["coverage"], snapshot["reasons"]), ("partial", ["no_ip", "public_ip"]))
-        coverage, identities, fingerprint = history.new_device_evidence(snapshot)
+        coverage, identities, answered, fingerprint = history.new_device_evidence(snapshot)
+        # A target that did not answer does not make the scan partial.
         self.assertEqual(coverage, "full")
         self.assertEqual(identities, frozenset({"device:a", "device:b"}))
+        self.assertEqual(answered, frozenset({"device:a"}))
         self.assertEqual(fingerprint, ((80,), .7, 16, False))
 
-    def test_unanswered_ip_targets_and_other_gaps_stay_partial(self):
+    def test_incomplete_discovery_cap_or_identity_stay_partial_and_silent(self):
+        baseline = (frozenset({"device:a"}), ((80,), .7, 16, False))
         cases = {
-            "timeout": ip_scan([row("a", "192.0.2.1"), row("b", "192.0.2.2", reachable=False)], no_ip=3),
-            "device cap": ip_scan([row("a", "192.0.2.1")], device_cap=1),
-            "discovery": ip_scan([row("a", "192.0.2.1")], reasons=["dhcp_unreadable"]),
-            "identity": ip_scan([row("a", "192.0.2.1"), {**row("b", "192.0.2.2"), "device_id": None}]),
+            "device cap": ip_scan([row("a", "192.0.2.1"), row("n", "192.0.2.9")], device_cap=1),
+            "discovery": ip_scan([row("a", "192.0.2.1"), row("n", "192.0.2.9")], reasons=["dhcp_unreadable"]),
+            "identity": ip_scan([row("a", "192.0.2.1"), row("n", "192.0.2.9"), {**row("x", "192.0.2.3"), "device_id": None}]),
         }
         for name, snapshot in cases.items():
             with self.subTest(name):
-                self.assertEqual(history.new_device_evidence(snapshot)[0], "partial")
+                self.assertEqual(history.advance_new_device_baseline(baseline, snapshot), (baseline, None, "partial"))
+
+    def test_first_scan_sets_the_baseline_from_every_listed_device_without_reporting(self):
+        first = ip_scan([row("a", "192.0.2.1")] + [row(f"d{index}", f"192.0.2.{index + 10}", reachable=index % 2 == 0) for index in range(20)], no_ip=8)
+        baseline, new_count, coverage = history.advance_new_device_baseline(None, first)
+        self.assertEqual((new_count, coverage), (None, "full"))
+        self.assertEqual(len(baseline[0]), 21)
+
+    def test_a_device_asleep_during_the_baseline_scan_is_not_new_when_it_wakes(self):
+        baseline, _, _ = history.advance_new_device_baseline(None, ip_scan([row("a", "192.0.2.1"), row("phone", "192.0.2.2", reachable=False)]))
+        self.assertIn("device:phone", baseline[0])
+        _, new_count, _ = history.advance_new_device_baseline(baseline, ip_scan([row("a", "192.0.2.1"), row("phone", "192.0.2.2")]))
+        self.assertEqual(new_count, 0)
+
+    def test_only_a_new_device_that_answered_itself_is_reported(self):
+        baseline, _, _ = history.advance_new_device_baseline(None, ip_scan([row("a", "192.0.2.1"), row("laptop", "192.0.2.2")]))
+        # A known laptop that is off does not block a new device that answered.
+        _, new_count, coverage = history.advance_new_device_baseline(baseline, ip_scan([row("a", "192.0.2.1"), row("laptop", "192.0.2.2", reachable=False), row("tv", "192.0.2.3")]))
+        self.assertEqual((new_count, coverage), (1, "full"))
+        # A new device that did not answer is not reported and not yet known...
+        quiet, new_count, _ = history.advance_new_device_baseline(baseline, ip_scan([row("a", "192.0.2.1"), row("laptop", "192.0.2.2"), row("tv", "192.0.2.3", reachable=False)]))
+        self.assertEqual(new_count, 0)
+        self.assertNotIn("device:tv", quiet[0])
+        # ...so it is reported once, when it answers.
+        known, new_count, _ = history.advance_new_device_baseline(quiet, ip_scan([row("a", "192.0.2.1"), row("laptop", "192.0.2.2"), row("tv", "192.0.2.3")]))
+        self.assertEqual(new_count, 1)
+        self.assertEqual(history.advance_new_device_baseline(known, ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")]))[1], 0)
 
 class ComparisonTests(unittest.TestCase):
     def test_registry_identity_survives_address_change_and_absence_is_not_offline(self):

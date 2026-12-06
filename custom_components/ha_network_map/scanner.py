@@ -40,7 +40,7 @@ from .const import (
     EVENT_NEW_DEVICE,
 )
 
-from .scan_history import build_snapshot, new_device_evidence
+from .scan_history import advance_new_device_baseline, build_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -410,10 +410,10 @@ class NetworkScanner:
     def observations(self) -> dict[str, int | None]:
         """Counts from the last completed scan; None when it could not tell.
 
-        ``new_devices`` is set only when every IP target the scan policy can probe
-        answered with a stable identity (devices without an IP do not count), with the
-        same measurement policy as the previous one, exactly like the
-        ``ha_network_map_new_device`` event. ``unidentified_devices`` counts
+        ``new_devices`` follows exactly the ``ha_network_map_new_device`` rule
+        (``scan_history.advance_new_device_baseline``): set when the scan's IP
+        targets were fully covered with the same measurement policy as the
+        baseline, counting only new devices that answered the scan themselves. ``unidentified_devices`` counts
         scanned devices without a stable identity (no device or MAC, or shared).
         """
         return {
@@ -447,25 +447,20 @@ class NetworkScanner:
         """Emit one benign edge-triggered event for a proven newly known device."""
         unidentified = snapshot.get("unknown_identity_count")
         self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
-        self._new_devices = None
-        coverage, identities, fingerprint = new_device_evidence(snapshot)
+        # A first sample, a changed measurement policy or an incomplete capture
+        # cannot establish a new device; only a device that answered can be new.
+        self._event_baseline, new_count, coverage = advance_new_device_baseline(
+            self._event_baseline, snapshot
+        )
+        self._new_devices = new_count
         self._last_coverage = coverage
-        if coverage != "full":
-            return
-        baseline = self._event_baseline
-        # A first sample, a restored history with a different measurement
-        # policy, or an incomplete capture cannot establish a new device.
-        if baseline is not None and baseline[1] == fingerprint:
-            new_count = len(identities - baseline[0])
-            self._new_devices = new_count
-            if new_count:
-                # The scanner helpers are also deliberately usable without a
-                # running Home Assistant event bus. Production always has one;
-                # a missing bus must not turn a completed scan into a failure.
-                bus = getattr(self.hass, "bus", None)
-                if bus is not None:
-                    bus.async_fire(EVENT_NEW_DEVICE, {"count": new_count})
-        self._event_baseline = identities, fingerprint
+        if new_count:
+            # The scanner helpers are also deliberately usable without a
+            # running Home Assistant event bus. Production always has one;
+            # a missing bus must not turn a completed scan into a failure.
+            bus = getattr(self.hass, "bus", None)
+            if bus is not None:
+                bus.async_fire(EVENT_NEW_DEVICE, {"count": new_count})
 
     def get_status(self) -> dict[str, Any]:
         # Counts (and the sensors built on them) cover exactly the devices the
