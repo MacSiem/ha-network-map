@@ -121,6 +121,19 @@ def _normalize_ip(value: Any) -> str | None:
         return None
 
 
+def _ip_sort_key(value: Any) -> tuple:
+    """IPv4 first, numerically per octet; other addresses as text; none last."""
+    if isinstance(value, str) and value:
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            return (1, value)
+        if address.version == 4:
+            return (0, int(address), "")
+        return (1, value)
+    return (2,)
+
+
 def _ip_from_url(value: str | None) -> str | None:
     if not isinstance(value, str) or not value:
         return None
@@ -210,7 +223,7 @@ class NetworkScanner:
             if include_hidden:
                 row["hidden"] = hidden
             rows.append(row)
-        return sorted(rows, key=lambda r: (r.get("ip") or "zzz", r.get("name") or ""))
+        return sorted(rows, key=lambda r: (_ip_sort_key(r.get("ip")), r.get("name") or ""))
 
     @property
     def last_scan_finished_at(self) -> float | None:

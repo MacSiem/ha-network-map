@@ -644,6 +644,24 @@ function _nmRestoreScroll(shadowRoot, saved) {
   }
 }
 // Mark a segment's single root element so _doRender can patch it in place.
+// IPv4 addresses sort numerically per octet (192.168.1.9 before .10); other
+// addresses follow as text and devices without an address come last.
+function _nmIpKey(ip) {
+  const text = typeof ip === 'string' ? ip.trim() : '';
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  if (octets && octets.slice(1).every(n => Number(n) <= 255)) return [0, ...octets.slice(1).map(Number)];
+  return text ? [1, text] : [2];
+}
+function _nmCompareIp(a, b) {
+  const x = _nmIpKey(a), y = _nmIpKey(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === y[i]) continue;
+    if (x[i] === undefined) return -1;
+    if (y[i] === undefined) return 1;
+    return x[i] < y[i] ? -1 : 1;
+  }
+  return 0;
+}
 const _nmSeg = (key, html) => html ? html.replace(/^<([a-z][a-z0-9]*)/i, '<$1 data-nm-seg="' + key + '"') : '';
 const SUPPORT_DISMISSED_KEY = 'ha-network-map-support-dismissed';
 const supportDismissed = () => { try { return localStorage.getItem(SUPPORT_DISMISSED_KEY) === '1'; } catch (_) { return false; } };
@@ -2459,8 +2477,8 @@ class HaNetworkMap extends HTMLElement {
         av = a.category;
         bv = b.category;
       } else if (this.sortBy === 'ip') {
-        av = a.ip ? a.ip.split('.').map(n => parseInt(n)).join('.') : 'zzz';
-        bv = b.ip ? b.ip.split('.').map(n => parseInt(n)).join('.') : 'zzz';
+        const r = _nmCompareIp(a.ip, b.ip);
+        return this.sortDesc ? -r : r;
       } else {
         av = a.name;
         bv = b.name;

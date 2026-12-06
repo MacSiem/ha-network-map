@@ -535,3 +535,30 @@ class NativeObservabilityScanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, [])
         await network.scan(ports=[443])
         self.assertEqual(events, [])
+
+
+class DeviceListIpOrderTests(unittest.TestCase):
+    """S1: list_devices orders IPv4 numerically per octet, not as text."""
+
+    def test_list_devices_orders_ipv4_numerically(self) -> None:
+        net = scanner.NetworkScanner.__new__(scanner.NetworkScanner)
+        net._hidden = None
+        net._devices = {}
+        rows = {
+            "a": ("192.168.1.10", "Ten"), "b": ("192.168.1.9", "Nine"),
+            "c": ("10.0.0.2", "Ten net"), "d": (None, "No address"),
+            "e": ("192.168.1.100", "Hundred"), "f": ("fe80::1", "Link local"),
+        }
+
+        def _merge() -> None:
+            for key, (ip, name) in rows.items():
+                net._devices[key] = Device(key=key, name=name, ip=ip, mac=None if ip else "02:00:00:00:00:01")
+
+        net._merge_registry_sources = _merge
+        net._merge_entity_sources = lambda: None
+        net._merge_optional_discovery_sources = lambda: None
+        listed = asyncio.run(net.list_devices())
+        self.assertEqual(
+            [row["ip"] for row in listed],
+            ["10.0.0.2", "192.168.1.9", "192.168.1.10", "192.168.1.100", "fe80::1", None],
+        )
