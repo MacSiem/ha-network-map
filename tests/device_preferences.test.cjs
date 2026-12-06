@@ -149,17 +149,20 @@ test('compact editor persists boolean and updates card in place; old config and 
     assert.equal(element.classList.contains('compact'), false);
     const editor = dom.window.document.createElement('ha-network-map-editor');
     editor.hass = { language: 'pl' }; editor.setConfig({ title: 'Old', default_tab: 'topology' });
-    const checkbox = editor.shadowRoot.querySelector('#cf_compact');
-    assert.equal(checkbox.checked, false); assert.match(checkbox.parentElement.textContent, /Kompaktowe/);
+    const form = editor.shadowRoot.querySelector('ha-form');
+    const content = form.schema.find(item => item.name === 'content_group').schema;
+    assert.ok(content.some(item => item.name === 'compact' && item.selector.boolean));
+    assert.equal(form.data.compact, false); assert.match(form.computeLabel({ name: 'compact' }), /Kompaktowe/);
     let saved; editor.addEventListener('config-changed', e => { saved = e.detail.config; card.setConfig(saved); });
-    checkbox.checked = true; checkbox.dispatchEvent(new dom.window.Event('change'));
+    const change = value => form.dispatchEvent(new dom.window.CustomEvent('value-changed', { detail: { value } }));
+    change({ ...form.data, compact: true });
     assert.equal(saved.compact, true); assert.equal(saved.default_tab, 'topology');
     assert.equal(card.shadowRoot.querySelector('.card'), element); assert.ok(element.classList.contains('compact'));
-    checkbox.checked = false; checkbox.dispatchEvent(new dom.window.Event('change'));
-    assert.equal(saved.compact, false); assert.equal(element.classList.contains('compact'), false);
+    change({ ...form.data, compact: false });
+    assert.equal('compact' in saved, false); assert.equal(element.classList.contains('compact'), false);
     card._firstHassRender = true; card.activeTab = 'devices'; card.setConfig({ default_tab: 'topology', compact: true });
     assert.equal(card.activeTab, 'devices'); card._doRender(); assert.ok(card.shadowRoot.querySelector('.card.compact'));
     const invalid = dom.window.document.createElement('ha-network-map'); invalid.setConfig({ default_tab: 'invalid' }); assert.equal(invalid.activeTab, 'devices');
-    editor.hass = { language: 'en' }; assert.match(editor.shadowRoot.querySelector('label[for="cf_compact"]').textContent, /Compact spacing/);
+    editor.hass = { language: 'en' }; assert.match(editor.shadowRoot.querySelector('ha-form').computeLabel({ name: 'compact' }), /Compact spacing/);
   } finally { dom.window.close(); }
 });

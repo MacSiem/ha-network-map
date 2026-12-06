@@ -148,13 +148,20 @@ test('actual search draft and caret survive an ordinary repaint and container ch
   } finally { f.dom.window.close(); }
 });
 
-test('network editor associates its visible labels with real inputs', async () => {
+test('network editor labels every form field in the user language', async () => {
   const f = await setup('pl');
   try {
     const editor = f.dom.window.document.createElement('ha-network-map-editor');
     editor.setConfig({ title: 'Family', router_ip: '192.0.2.1' }); editor.hass = f.hass;
     f.dom.window.document.body.append(editor);
-    for (const input of editor.shadowRoot.querySelectorAll('input')) assert.ok(input.labels.length);
+    const form = editor.shadowRoot.querySelector('ha-form');
+    const names = schema => schema.flatMap(item => item.schema ? [item.name, ...names(item.schema)] : [item.name]);
+    for (const name of names(form.schema)) {
+      const label = form.computeLabel({ name });
+      assert.ok(label && label !== name, `${name} needs a label`);
+    }
+    assert.equal(form.computeLabel({ name: 'router_ip' }), 'IP routera');
+    assert.equal(form.data.router_ip, '192.0.2.1');
   } finally { f.dom.window.close(); }
 });
 
@@ -176,34 +183,33 @@ test('optional support dismiss stays named and removes only its own footer', asy
 });
 
 
-test('editor repaint retains committed input draft and caret without emitting another configuration change', async () => {
+test('editor repaint keeps the same form and emits only real configuration changes', async () => {
   const f = await setup();
   try {
     const editor = f.dom.window.document.createElement('ha-network-map-editor');
     editor.hass = f.hass; editor.setConfig({ title: 'Family' }); f.dom.window.document.body.append(editor);
-    let changes = 0; editor.addEventListener('config-changed', () => changes++);
-    let input = editor.shadowRoot.getElementById('cf_title'); input.focus(); input.value = 'Family draft';
-    input.dispatchEvent(new f.dom.window.Event('input', { bubbles: true }));
-    input.setSelectionRange(2, 6, 'backward'); editor._render();
-    input = editor.shadowRoot.getElementById('cf_title');
-    assert.equal(input.value, 'Family draft'); assert.equal(editor.shadowRoot.activeElement, input);
-    assert.deepEqual([input.selectionStart, input.selectionEnd, input.selectionDirection], [2, 6, 'backward']);
-    assert.equal(changes, 1);
+    let changes = 0, saved = null; editor.addEventListener('config-changed', event => { changes++; saved = event.detail.config; });
+    const form = editor.shadowRoot.querySelector('ha-form');
+    editor._render(); editor.hass = { ...f.hass };
+    assert.equal(editor.shadowRoot.querySelector('ha-form'), form); assert.equal(changes, 0);
+    form.dispatchEvent(new f.dom.window.CustomEvent('value-changed', { detail: { value: { ...form.data, title: 'Family draft' } } }));
+    assert.equal(changes, 1); assert.equal(JSON.stringify(saved), JSON.stringify({ title: 'Family draft' }));
+    assert.equal(form.data.title, 'Family draft');
   } finally { f.dom.window.close(); }
 });
 
 
-test('editor mounted before hass renders when hass arrives and ordinary locale assignments retain caret', async () => {
+test('editor mounted before hass renders when hass arrives and follows the locale', async () => {
   const f = await setup();
   try {
     const editor = f.dom.window.document.createElement('ha-network-map-editor');
     editor.setConfig({ title: 'Family' }); f.dom.window.document.body.append(editor);
     editor.hass = f.hass;
-    let field = editor.shadowRoot.getElementById('cf_title'); assert.ok(field, 'A late hass assignment must render the configured editor');
+    const form = editor.shadowRoot.querySelector('ha-form'); assert.ok(form, 'A late hass assignment must render the configured editor');
+    assert.equal(form.hass, f.hass); assert.equal(form.computeLabel({ name: 'title' }), 'Title');
     let changes = 0; editor.addEventListener('config-changed', () => changes++);
-    field.focus(); field.value = 'Family draft'; field.dispatchEvent(new f.dom.window.Event('input', { bubbles: true })); field.setSelectionRange(2, 6, 'backward');
-    editor.hass = { ...f.hass, language: 'pl' }; field = editor.shadowRoot.getElementById('cf_title');
-    assert.equal(field.labels[0].textContent, 'Tytuł'); assert.equal(field.value, 'Family draft'); assert.equal(editor.shadowRoot.activeElement, field);
-    assert.deepEqual([field.selectionStart,field.selectionEnd,field.selectionDirection],[2,6,'backward']); assert.equal(changes,1);
+    editor.hass = { ...f.hass, language: 'pl' };
+    assert.equal(editor.shadowRoot.querySelector('ha-form'), form);
+    assert.equal(form.computeLabel({ name: 'title' }), 'Tytuł'); assert.equal(form.data.title, 'Family'); assert.equal(changes, 0);
   } finally { f.dom.window.close(); }
 });
