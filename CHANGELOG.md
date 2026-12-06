@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.4.0 (Unreleased)
+## 5.4.0 (2026-12-06)
 
 - New card sizes for dashboards: `variant: button`, `tile` and `compact` show one summary line, for example "24 devices online · 1 new", in the style of dashboard pill buttons. New or unknown devices turn the summary amber. Administrators get a **Scan now** action; other users see the summary read-only, built from the integration's entities without administrator requests. Tapping opens the full map in a window (a full-screen sheet on phones).
 - New appearance options for the small sizes: `appearance: card | flat | pill`, colour by state or theme, own icon and name, and tap, hold and double-tap actions. The full card also accepts `tabs`, `show_header` and `show_help`.
