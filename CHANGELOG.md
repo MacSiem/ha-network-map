@@ -7,6 +7,7 @@
 - The visual card editor now uses Home Assistant's form: size, appearance, visible tabs, first tab, support link, router IP and compact spacing. Saved YAML stays minimal, and clearing the size restores the earlier layout.
 - Cards without `variant` look and size exactly as in 5.3, including `compact: true`.
 - New entities: **New device detected** (on when the last completed scan proved a newly seen device; counts of new and unidentified devices and the scan coverage as attributes, never names or addresses) and **Scan in progress** (diagnostic). Existing entities and their IDs are unchanged.
+- The device, online and offline counts and the last successful scan time now survive a Home Assistant restart: until the next scan they show the last completed scan, so the summary reads for example "24 devices online · scanned 3 hr. ago" instead of "Not scanned yet". Only a setup that never completed a scan shows "Not scanned yet".
 - Entity icons for every entity, and privacy-safe diagnostics (counts and settings only).
 - Fixed: sorting the device table by IP now orders addresses numerically (192.168.1.9 before 192.168.1.10); the integration's device list uses the same order.
 

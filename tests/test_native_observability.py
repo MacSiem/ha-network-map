@@ -30,6 +30,17 @@ def _stub_homeassistant():
 
     sensor = types.ModuleType("homeassistant.components.sensor")
     sensor.SensorEntity = type("SensorEntity", (Entity,), {})
+
+    class RestoreSensor(sensor.SensorEntity):
+        # What Home Assistant saved for this entity at the last shutdown.
+        saved = {}
+
+        async def async_get_last_sensor_data(self):
+            if self._attr_unique_id not in self.saved:
+                return None
+            return types.SimpleNamespace(native_value=self.saved[self._attr_unique_id])
+
+    sensor.RestoreSensor = RestoreSensor
     sensor.SensorDeviceClass = types.SimpleNamespace(TIMESTAMP="timestamp")
     sensor.SensorStateClass = types.SimpleNamespace(MEASUREMENT="measurement")
     button = types.ModuleType("homeassistant.components.button")
@@ -122,6 +133,50 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         })
         self.assertEqual({tuple(entity._attr_device_info["identifiers"])[0] for entity in entities},
                          {(const.DOMAIN, "entry-id")})
+
+    def test_restart_restores_the_last_scan_result_until_a_new_scan(self):
+        from datetime import datetime, timezone
+
+        saved_at = datetime(2026, 12, 6, 9, 30, tzinfo=timezone.utc)
+        sensor.RestoreSensor.saved = {
+            "entry-id_devices": 30, "entry-id_online": 24, "entry-id_offline": 6,
+            "entry-id_last_successful_scan": saved_at,
+        }
+        try:
+            scanner = Scanner()
+            entry = types.SimpleNamespace(entry_id="entry-id")
+            hass = types.SimpleNamespace(data={const.DOMAIN: {const.DATA_SCANNER: scanner}})
+            entities = []
+            asyncio.run(sensor.async_setup_entry(hass, entry, entities.extend))
+            # Before Home Assistant adds the entity nothing has been read back.
+            self.assertEqual([entity.native_value for entity in entities], [None] * 4)
+            for entity in entities:
+                asyncio.run(entity.async_added_to_hass())
+            self.assertEqual([entity.native_value for entity in entities], [30, 24, 6, saved_at])
+            scanner.status.update(device_count=31, reachable=25, unreachable=6, last_scan_finished_at=1)
+            self.assertEqual([entity.native_value for entity in entities[:3]], [31, 25, 6])
+            self.assertEqual(entities[3].native_value.isoformat(), "1970-01-01T00:00:01+00:00")
+        finally:
+            sensor.RestoreSensor.saved = {}
+
+    def test_never_scanned_or_unusable_saved_values_stay_unknown(self):
+        sensor.RestoreSensor.saved = {
+            "entry-id_devices": None, "entry-id_online": -1, "entry-id_offline": True,
+            "entry-id_last_successful_scan": "2026-12-06T09:30:00+00:00",
+        }
+        try:
+            for saved in (sensor.RestoreSensor.saved, {}):
+                sensor.RestoreSensor.saved = saved
+                scanner = Scanner()
+                entry = types.SimpleNamespace(entry_id="entry-id")
+                hass = types.SimpleNamespace(data={const.DOMAIN: {const.DATA_SCANNER: scanner}})
+                entities = []
+                asyncio.run(sensor.async_setup_entry(hass, entry, entities.extend))
+                for entity in entities:
+                    asyncio.run(entity.async_added_to_hass())
+                self.assertEqual([entity.native_value for entity in entities], [None] * 4)
+        finally:
+            sensor.RestoreSensor.saved = {}
 
     def test_button_forwards_original_context_to_guarded_service(self):
         scanner = Scanner()

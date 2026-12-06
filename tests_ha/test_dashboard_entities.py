@@ -10,7 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_mock_restore_state_shutdown_restart,
+)
 
 from custom_components.ha_network_map.const import DATA_SCANNER, DOMAIN
 from custom_components.ha_network_map.diagnostics import async_get_config_entry_diagnostics
@@ -102,6 +105,62 @@ async def test_scan_in_progress_and_new_device_follow_completed_scans(hass) -> N
     await scanner.scan(ports=[80])
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.network_map_new_device_detected").state == "off"
+
+
+SCAN_RESULT = (
+    "sensor.network_map_devices", "sensor.network_map_online",
+    "sensor.network_map_offline", "sensor.network_map_last_successful_scan",
+)
+
+
+async def _restart(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Save restore state as at shutdown, then start the integration afresh."""
+    await async_mock_restore_state_shutdown_restart(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_restart_shows_the_last_scan_result_until_the_next_scan(hass, hass_storage) -> None:
+    entry = await _setup(hass)
+    _add_devices(hass, {"Router": 1, "NAS": 2, "Phone": 3})
+    await hass.async_block_till_done()
+
+    async def probe(ip, port, timeout):
+        return "timeout" if ip.endswith(".3") else "open"
+
+    hass.data[DOMAIN][DATA_SCANNER]._tcp_status = probe
+    await hass.data[DOMAIN][DATA_SCANNER].scan(ports=[80])
+    await hass.async_block_till_done()
+    before = {entity_id: hass.states.get(entity_id).state for entity_id in SCAN_RESULT}
+    assert [before[entity_id] for entity_id in SCAN_RESULT[:3]] == ["3", "2", "1"]
+
+    await _restart(hass, entry)
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    assert scanner.last_scan_finished_at is None
+    assert {entity_id: hass.states.get(entity_id).state for entity_id in SCAN_RESULT} == before
+    assert hass.states.get("sensor.network_map_devices").attributes["unit_of_measurement"] == "devices"
+
+    # The next completed scan replaces the restored result.
+    async def all_open(ip, port, timeout):
+        return "open"
+
+    scanner._tcp_status = all_open
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.network_map_online").state == "3"
+    assert hass.states.get("sensor.network_map_offline").state == "0"
+    assert scanner.last_scan_finished_at is not None
+
+
+async def test_never_scanned_stays_unknown_across_a_restart(hass, hass_storage) -> None:
+    entry = await _setup(hass)
+    _add_devices(hass, {"Router": 1})
+    await hass.async_block_till_done()
+    assert {hass.states.get(entity_id).state for entity_id in SCAN_RESULT} == {"unknown"}
+    await _restart(hass, entry)
+    assert {hass.states.get(entity_id).state for entity_id in SCAN_RESULT} == {"unknown"}
 
 
 async def test_diagnostics_contain_no_device_details(hass) -> None:

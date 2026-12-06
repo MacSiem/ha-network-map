@@ -144,6 +144,24 @@ test('summary states: ok with total and last scan, unknown devices warn, not sca
   } finally { f.close(); }
 });
 
+test('after a restart the restored scan result reads with its age; only never scanned says so', async () => {
+  // Counts and the last scan time come back from Home Assistant's restore state;
+  // the new-device sensor stays unknown until the next scan.
+  const restored = { ...states({ total: '30', online: '24', last: minutesAgo(180) }), 'binary_sensor.lan_new': { state: 'unknown', attributes: {} } };
+  const f = await fixture({ variant: 'tile' }, { stateOptions: {} });
+  try {
+    f.card.hass = { ...f.hass, states: restored };
+    let root = f.r.querySelector('.hat-l');
+    assert.equal(root.dataset.state, 'ok');
+    assert.equal(root.querySelector('.hat-l-value').textContent, '24 devices online');
+    assert.equal(root.querySelector('.hat-l-secondary').textContent, '30 total · scanned 3 hr. ago');
+    f.card.hass = { ...f.hass, language: 'pl', states: restored };
+    root = f.r.querySelector('.hat-l');
+    assert.equal(root.querySelector('.hat-l-value').textContent, '24 urządzenia online');
+    assert.match(root.querySelector('.hat-l-secondary').textContent, /^30 łącznie · skan 3 godz\. temu$/);
+  } finally { f.close(); }
+});
+
 test('Polish text and plural forms', async () => {
   const f = await fixture({ variant: 'compact' }, { language: 'pl', stateOptions: { online: '22', newState: 'on', newCount: 5 } });
   try {

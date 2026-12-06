@@ -233,9 +233,10 @@ The integration provides four native sensors on the Network Map device: device,
 online and offline counts, and the time of the last successful scan. The device
 count is the number of devices the map lists by default: devices with an IP or
 MAC address that an administrator has not hidden. Integration and service entries
-without an address are not counted. Values are
-unknown until a scan completes, including when no measurements exist after a
-restart. **New device detected** is on when the last completed scan proved a
+without an address are not counted. After a Home Assistant restart the four
+sensors show the last completed scan again (restored by Home Assistant, counts
+and the time only) until the next scan replaces them; they are unknown only if
+no scan has ever completed. **New device detected** is on when the last completed scan proved a
 newly seen device and stays on until the next scan; it is unknown when a scan
 cannot prove it (the first scan, a changed scan policy or partial coverage, for
 example devices without an IP address). Its attributes are counts only:
@@ -261,7 +262,9 @@ entities** (or **Settings → Entities**, search "Network Map").
 
 **Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
-skanowania wartości są nieznane. **Wykryto nowe urządzenie** jest włączony, gdy
+skanowania wartości są nieznane; po restarcie Home Assistant pokazują wynik
+ostatniego ukończonego skanu (same liczby i czas) do następnego skanu.
+**Wykryto nowe urządzenie** jest włączony, gdy
 ostatni skan potwierdził nowe urządzenie (atrybuty to tylko liczby), a
 **Skanowanie w toku** (diagnostyczny) w trakcie skanu. Przycisk **Scan network** jest domyślnie
 wyłączony; administrator może go włączyć w ustawieniach encji urządzenia.

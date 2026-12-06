@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorStateClass
 
 from .const import DATA_SCANNER, DOMAIN
 from .native import NetworkMapNativeEntity
@@ -18,7 +18,37 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
     ])
 
 
-class NetworkMapCountSensor(NetworkMapNativeEntity, SensorEntity):
+class NetworkMapScanResultSensor(NetworkMapNativeEntity, RestoreSensor):
+    """A value from the last completed scan that survives a Home Assistant restart.
+
+    Until this run completes a scan, the value Home Assistant saved at shutdown
+    is shown again (counts and a timestamp only). A scan in this run replaces
+    it; a setup that never completed a scan stays unknown.
+    """
+
+    _restored = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        data = await self.async_get_last_sensor_data()
+        self._restored = self._accept_restored(data.native_value) if data is not None else None
+
+    @staticmethod
+    def _accept_restored(value):
+        raise NotImplementedError
+
+    def _live_value(self, status):
+        raise NotImplementedError
+
+    @property
+    def native_value(self):
+        status = self._scanner.get_status()
+        if status["last_scan_finished_at"] is None:
+            return self._restored
+        return self._live_value(status)
+
+
+class NetworkMapCountSensor(NetworkMapScanResultSensor):
     """A count from the most recent successful scan, never a guessed zero."""
 
     _attr_native_unit_of_measurement = "devices"
@@ -30,15 +60,19 @@ class NetworkMapCountSensor(NetworkMapNativeEntity, SensorEntity):
         self._attr_translation_key = key
         self._status_key = status_key
 
-    @property
-    def native_value(self):
-        status = self._scanner.get_status()
-        if status["last_scan_finished_at"] is None:
+    @staticmethod
+    def _accept_restored(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
+        if value < 0 or value != int(value):
+            return None
+        return int(value)
+
+    def _live_value(self, status):
         return status[self._status_key]
 
 
-class NetworkMapLastScanSensor(NetworkMapNativeEntity, SensorEntity):
+class NetworkMapLastScanSensor(NetworkMapScanResultSensor):
     """Timestamp of the last successfully completed explicit scan."""
 
     _attr_translation_key = "last_successful_scan"
@@ -47,9 +81,11 @@ class NetworkMapLastScanSensor(NetworkMapNativeEntity, SensorEntity):
     def __init__(self, hass, entry, scanner) -> None:
         super().__init__(hass, entry, "last_successful_scan", scanner)
 
-    @property
-    def native_value(self):
-        timestamp = self._scanner.get_status()["last_scan_finished_at"]
-        if timestamp is None:
-            return None
-        return datetime.fromtimestamp(timestamp, timezone.utc)
+    @staticmethod
+    def _accept_restored(value):
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value
+        return None
+
+    def _live_value(self, status):
+        return datetime.fromtimestamp(status["last_scan_finished_at"], timezone.utc)
