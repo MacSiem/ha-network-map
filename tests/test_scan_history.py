@@ -73,6 +73,14 @@ class NewDeviceEvidenceTests(unittest.TestCase):
         self.assertEqual(history.advance_new_device_baseline(known, ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")]))[1], 0)
 
 class ComparisonTests(unittest.TestCase):
+    def test_a_known_device_missing_from_a_later_listing_is_not_new_when_it_returns(self):
+        baseline, _, _ = history.advance_new_device_baseline(None, ip_scan([row("a", "192.0.2.1"), row("phone", "192.0.2.2")]))
+        away, new_count, _ = history.advance_new_device_baseline(baseline, ip_scan([row("a", "192.0.2.1")]))
+        self.assertEqual(new_count, 0)
+        self.assertIn("device:phone", away[0])
+        _, new_count, _ = history.advance_new_device_baseline(away, ip_scan([row("a", "192.0.2.1"), row("phone", "192.0.2.9")]))
+        self.assertEqual(new_count, 0)
+
     def test_registry_identity_survives_address_change_and_absence_is_not_offline(self):
         old = scan()
         new = scan([{"device_id":"fixture-device","name":"Fixture","ip":"192.0.2.2","mac":None,"reachable":False,"open_ports":[]}], at=NOW+timedelta(seconds=1))

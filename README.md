@@ -245,7 +245,9 @@ scope are left out. Coverage is partial when the device cap was reached,
 discovery was incomplete or a scanned device has no stable identity; a partial
 scan reports nothing. Only a new device that answered the scan itself counts as
 new. Known devices that do not answer (a sleeping phone, a laptop that is off)
-do not block detection and are not reported as new when they wake up. Its attributes are counts only:
+do not block detection and are not reported as new when they wake up, and a known
+device that drops out of the list for a while (a phone away from home) is not new
+when it comes back. Its attributes are counts only:
 `new_devices`, `unidentified_devices` and `coverage`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
@@ -284,7 +286,8 @@ liczone. Pokrycie skanu liczy tylko urządzenia, które skan może sprawdzić:
 urządzenia bez adresu IP (np. Zigbee, Bluetooth) i adresy publiczne poza zakresem
 są pomijane. Za nowe uznawane jest tylko urządzenie, które samo odpowiedziało
 na skan; znane urządzenia bez odpowiedzi (uśpiony telefon, wyłączony laptop) nie
-blokują wykrywania. Po porównywalnych
+blokują wykrywania, a znane urządzenie, które na pewien czas znika z listy
+(telefon poza domem), po powrocie nie jest nowe. Po porównywalnych
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są

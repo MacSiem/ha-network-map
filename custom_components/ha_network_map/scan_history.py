@@ -185,7 +185,9 @@ def advance_new_device_baseline(baseline, snapshot: dict):
       device asleep at that time is known when it wakes up;
     * otherwise only identities that answered this scan themselves and are not
       in the baseline are new. A newly listed device that did not answer is
-      left out of the baseline so it is reported once it answers.
+      left out of the baseline so it is reported once it answers;
+    * a known device stays known when it is missing from a later listing (for
+      example a phone away from home), so it is not new when it comes back.
     """
     coverage, identities, answered, fingerprint = new_device_evidence(snapshot)
     if coverage != "full":
@@ -193,8 +195,7 @@ def advance_new_device_baseline(baseline, snapshot: dict):
     if baseline is None or baseline[1] != fingerprint:
         return (identities, fingerprint), None, coverage
     known = baseline[0]
-    unproven = identities - known - answered
-    return (identities - unproven, fingerprint), len(answered - known), coverage
+    return (known | answered, fingerprint), len(answered - known), coverage
 
 def retain(snapshots: list[dict], now: datetime) -> list[dict]:
     return sorted((deepcopy(s) for s in snapshots if now-MAX_AGE <= _utc(s["finished_at"]) <= now+timedelta(minutes=5)),key=lambda s:_utc(s["finished_at"]),reverse=True)[:MAX_SNAPSHOTS]
