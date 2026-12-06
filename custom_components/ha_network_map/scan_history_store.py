@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store as HAStore
 from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 
-from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, _utc
+from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, new_device_evidence, _utc
 
 
 class Store(HAStore):
@@ -174,17 +174,9 @@ class ScanHistory:
         cannot prove that a device is new, so it is never used for this purpose.
         """
         for snapshot in self._retained():
-            if snapshot["coverage"] != "full":
+            coverage, identities, fingerprint = new_device_evidence(snapshot)
+            if coverage != "full":
                 continue
-            identities = frozenset(
-                row["stable_id"] for row in snapshot["records"] if row["stable_id"]
-            )
-            method = snapshot["method"]
-            scope = snapshot["scope"]
-            fingerprint = (
-                tuple(method["ports"]), method["timeout"], method["max_concurrent"],
-                scope["include_public_ips"],
-            )
             return identities, fingerprint
         return None
 

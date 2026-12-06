@@ -107,6 +107,54 @@ async def test_scan_in_progress_and_new_device_follow_completed_scans(hass) -> N
     assert hass.states.get("binary_sensor.network_map_new_device_detected").state == "off"
 
 
+def _add_zigbee(hass: HomeAssistant, count: int) -> None:
+    source = MockConfigEntry(domain="synthetic_zigbee")
+    source.add_to_hass(hass)
+    reg = dr.async_get(hass)
+    for index in range(count):
+        reg.async_get_or_create(
+            config_entry_id=source.entry_id, identifiers={("synthetic_zigbee", str(index))},
+            connections={("zigbee", f"00:12:4b:00:00:00:00:{index:02x}")}, name=f"Sensor {index}",
+        )
+
+
+async def test_new_device_is_detected_in_a_home_with_zigbee_devices(hass) -> None:
+    await _setup(hass)
+    _add_devices(hass, {"Router": 1, "NAS": 2})
+    _add_zigbee(hass, 6)
+    await hass.async_block_till_done()
+    events = []
+    hass.bus.async_listen("ha_network_map_new_device", lambda event: events.append(event.data))
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    silent = {"192.168.1.4"}
+
+    async def probe(ip, port, timeout):
+        return "down" if ip in silent else "refused"
+
+    scanner._tcp_status = probe
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    first = hass.states.get("binary_sensor.network_map_new_device_detected")
+    # First scan ever: a baseline, no flood of "new" devices.
+    assert first.state == "unknown" and first.attributes["coverage"] == "full" and events == []
+
+    # A new laptop that does not answer cannot be proven.
+    _add_devices(hass, {"Laptop": 4})
+    await hass.async_block_till_done()
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    state = hass.states.get("binary_sensor.network_map_new_device_detected")
+    assert state.state == "unknown" and state.attributes["coverage"] == "partial" and events == []
+
+    silent.clear()
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    state = hass.states.get("binary_sensor.network_map_new_device_detected")
+    assert state.state == "on" and state.attributes["new_devices"] == 1
+    assert state.attributes["coverage"] == "full"
+    assert events == [{"count": 1}]
+
+
 SCAN_RESULT = (
     "sensor.network_map_devices", "sensor.network_map_online",
     "sensor.network_map_offline", "sensor.network_map_last_successful_scan",

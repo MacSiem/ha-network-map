@@ -40,7 +40,7 @@ from .const import (
     EVENT_NEW_DEVICE,
 )
 
-from .scan_history import build_snapshot
+from .scan_history import build_snapshot, new_device_evidence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -410,7 +410,8 @@ class NetworkScanner:
     def observations(self) -> dict[str, int | None]:
         """Counts from the last completed scan; None when it could not tell.
 
-        ``new_devices`` is set only when the scan had full coverage and the
+        ``new_devices`` is set only when every IP target the scan policy can probe
+        answered with a stable identity (devices without an IP do not count), with the
         same measurement policy as the previous one, exactly like the
         ``ha_network_map_new_device`` event. ``unidentified_devices`` counts
         scanned devices without a stable identity (no device or MAC, or shared).
@@ -447,18 +448,10 @@ class NetworkScanner:
         unidentified = snapshot.get("unknown_identity_count")
         self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
         self._new_devices = None
-        self._last_coverage = snapshot["coverage"] if snapshot.get("coverage") in ("full", "partial") else None
-        if snapshot["coverage"] != "full":
+        coverage, identities, fingerprint = new_device_evidence(snapshot)
+        self._last_coverage = coverage
+        if coverage != "full":
             return
-        method = snapshot["method"]
-        scope = snapshot["scope"]
-        fingerprint = (
-            tuple(method["ports"]), method["timeout"], method["max_concurrent"],
-            scope["include_public_ips"],
-        )
-        identities = frozenset(
-            row["stable_id"] for row in snapshot["records"] if row["stable_id"]
-        )
         baseline = self._event_baseline
         # A first sample, a restored history with a different measurement
         # policy, or an incomplete capture cannot establish a new device.

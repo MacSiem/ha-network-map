@@ -150,6 +150,29 @@ def build_snapshot(rows: list[dict], *, started: float, finished: float, ports, 
     snapshot = {"schema":SCHEMA,"id":str(uuid4()),"completed":True,"source":SOURCE,"started_at":_stamp(started),"finished_at":_stamp(finished),"method":{"protocol":"tcp_connect_v1","ports":sorted(set(ports)),"timeout":timeout,"max_concurrent":max_concurrent},"scope":{"discovery":"ha_known_devices_v1","include_public_ips":include_public_ips},"mode":"tcp","caps":{"devices":MAX_RECORDS,"optional_cache":200},"discovered_count":discovered,"eligible_count":eligible,"target_count":len(records),"completed_count":len(records),"skipped":dict(skipped),"coverage":"partial" if reasons else "full","reasons":sorted(reasons),"unknown_identity_count":unknown,"records":records}
     return validate_snapshot(snapshot)
 
+# Skips the scan policy never measures: devices without an IP address (for
+# example Zigbee or Bluetooth) and public addresses outside the private scope.
+NOT_IP_SCAN_TARGETS = frozenset({"no_ip", "public_ip"})
+
+def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, tuple]:
+    """Coverage, stable identities and policy fingerprint for new-device detection.
+
+    Shared by the live scan and the baseline restored from saved scans, so the
+    ``ha_network_map_new_device`` event and the New device detected entity use
+    one rule. Coverage counts only the targets this scan policy can probe:
+    devices without an IP and out-of-scope public addresses are left out.
+    Everything else stays partial: incomplete discovery, the device cap, a
+    target without a stable identity, or an IP target that did not answer
+    (timeout or connection error).
+    """
+    complete = all(reason in NOT_IP_SCAN_TARGETS for reason in snapshot["reasons"]) and all(
+        row["reachable"] is True for row in snapshot["records"]
+    )
+    identities = frozenset(row["stable_id"] for row in snapshot["records"] if row["stable_id"])
+    method, scope = snapshot["method"], snapshot["scope"]
+    fingerprint = (tuple(method["ports"]), method["timeout"], method["max_concurrent"], scope["include_public_ips"])
+    return ("full" if complete else "partial"), identities, fingerprint
+
 def retain(snapshots: list[dict], now: datetime) -> list[dict]:
     return sorted((deepcopy(s) for s in snapshots if now-MAX_AGE <= _utc(s["finished_at"]) <= now+timedelta(minutes=5)),key=lambda s:_utc(s["finished_at"]),reverse=True)[:MAX_SNAPSHOTS]
 

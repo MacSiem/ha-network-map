@@ -238,8 +238,12 @@ sensors show the last completed scan again (restored by Home Assistant, counts
 and the time only) until the next scan replaces them; they are unknown only if
 no scan has ever completed. **New device detected** is on when the last completed scan proved a
 newly seen device and stays on until the next scan; it is unknown when a scan
-cannot prove it (the first scan, a changed scan policy or partial coverage, for
-example devices without an IP address). Its attributes are counts only:
+cannot prove it (the first scan, a changed scan policy or partial coverage).
+Coverage counts only the devices the scan can probe: devices without an IP
+address (for example Zigbee or Bluetooth) and public addresses outside the scan
+scope are left out. Coverage is partial when an IP device did not answer
+(timeout or connection error), the device cap was reached, discovery was
+incomplete or a scanned device has no stable identity. Its attributes are counts only:
 `new_devices`, `unidentified_devices` and `coverage`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
@@ -247,8 +251,9 @@ pressing it invokes the existing administrator-only scan service with the caller
 context. Home Assistant system automations follow the service's usual privilege
 model. Setup, reading sensors and changing card settings do not start a scan.
 
-After comparable fully covered completed scans, `ha_network_map_new_device` is
-emitted once when new stable device identities appear. Its payload contains only
+After comparable fully covered completed scans (the same coverage rule as
+**New device detected**), `ha_network_map_new_device` is emitted once when new
+stable device identities appear. Its payload contains only
 `count`, with no device identifiers or addresses; the first eligible scan sets
 a baseline. Address-class filters let you select all, IP, MAC, or no-address
 devices (MAC means MAC without IP), and the card editor offers optional compact spacing. Category
@@ -273,7 +278,9 @@ automatyzacje systemowe podlegają zwykłym zasadom tej usługi. Konfiguracja,
 odczyt sensorów i ustawienia karty nie uruchamiają skanowania. Sensor liczby
 urządzeń liczy urządzenia, które mapa domyślnie pokazuje: z adresem IP lub MAC,
 nieukryte przez administratora; wpisy integracji i usług bez adresu nie są
-liczone. Po porównywalnych
+liczone. Pokrycie skanu liczy tylko urządzenia, które skan może sprawdzić:
+urządzenia bez adresu IP (np. Zigbee, Bluetooth) i adresy publiczne poza zakresem
+są pomijane, a brak odpowiedzi urządzenia IP oznacza pokrycie częściowe. Po porównywalnych
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są

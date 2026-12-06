@@ -16,6 +16,34 @@ def scan(rows=None, *, at=NOW, public=False, reasons=None, ports=(80,), skipped=
     rows = rows if rows is not None else [{"device_id": "fixture-device", "name": "Fixture", "mac": None, "ip": "192.0.2.1", "reachable": True, "open_ports": list(ports)}]
     return history.build_snapshot(rows, started=at.timestamp()-1, finished=at.timestamp(), ports=ports, timeout=.7, max_concurrent=16, include_public_ips=public, discovered=len(rows)+skipped, eligible=len(rows)+skipped, skipped={"device_cap": skipped}, reasons=reasons or [])
 
+def ip_scan(rows, *, no_ip=0, public_ip=0, device_cap=0, reasons=None, at=NOW):
+    skipped = {"no_ip": no_ip, "public_ip": public_ip, "device_cap": device_cap}
+    return history.build_snapshot(rows, started=at.timestamp()-1, finished=at.timestamp(), ports=(80,), timeout=.7, max_concurrent=16, include_public_ips=False, discovered=len(rows)+no_ip+public_ip+device_cap, eligible=len(rows)+device_cap, skipped=skipped, reasons=reasons or [])
+
+def row(device_id, ip, reachable=True):
+    return {"device_id": device_id, "name": device_id, "mac": None, "ip": ip, "reachable": reachable, "open_ports": [80] if reachable else []}
+
+class NewDeviceEvidenceTests(unittest.TestCase):
+    def test_devices_without_ip_and_out_of_scope_addresses_leave_the_denominator(self):
+        snapshot = ip_scan([row("a", "192.0.2.1"), row("b", "192.0.2.2")], no_ip=12, public_ip=1)
+        # The saved scan itself still reports the skipped devices.
+        self.assertEqual((snapshot["coverage"], snapshot["reasons"]), ("partial", ["no_ip", "public_ip"]))
+        coverage, identities, fingerprint = history.new_device_evidence(snapshot)
+        self.assertEqual(coverage, "full")
+        self.assertEqual(identities, frozenset({"device:a", "device:b"}))
+        self.assertEqual(fingerprint, ((80,), .7, 16, False))
+
+    def test_unanswered_ip_targets_and_other_gaps_stay_partial(self):
+        cases = {
+            "timeout": ip_scan([row("a", "192.0.2.1"), row("b", "192.0.2.2", reachable=False)], no_ip=3),
+            "device cap": ip_scan([row("a", "192.0.2.1")], device_cap=1),
+            "discovery": ip_scan([row("a", "192.0.2.1")], reasons=["dhcp_unreadable"]),
+            "identity": ip_scan([row("a", "192.0.2.1"), {**row("b", "192.0.2.2"), "device_id": None}]),
+        }
+        for name, snapshot in cases.items():
+            with self.subTest(name):
+                self.assertEqual(history.new_device_evidence(snapshot)[0], "partial")
+
 class ComparisonTests(unittest.TestCase):
     def test_registry_identity_survives_address_change_and_absence_is_not_offline(self):
         old = scan()
