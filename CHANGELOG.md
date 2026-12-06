@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.4.0 (Unreleased)
+
+- New card sizes for dashboards: `variant: button`, `tile` and `compact` show one summary line, for example "24 devices online · 1 new", in the style of dashboard pill buttons. New or unknown devices turn the summary amber. Administrators get a **Scan now** action; other users see the summary read-only, built from the integration's entities without administrator requests. Tapping opens the full map in a window (a full-screen sheet on phones).
+- New appearance options for the small sizes: `appearance: card | flat | pill`, colour by state or theme, own icon and name, and tap, hold and double-tap actions. The full card also accepts `tabs`, `show_header` and `show_help`.
+- The visual card editor now uses Home Assistant's form: size, appearance, visible tabs, first tab, support link, router IP and compact spacing. Saved YAML stays minimal, and clearing the size restores the earlier layout.
+- Cards without `variant` look and size exactly as in 5.3, including `compact: true`.
+- New entities: **New device detected** (on when the last completed scan proved a newly seen device; counts of new and unidentified devices and the scan coverage as attributes, never names or addresses) and **Scan in progress** (diagnostic). Existing entities and their IDs are unchanged.
+- Entity icons for every entity, and privacy-safe diagnostics (counts and settings only).
+- Fixed: sorting the device table by IP now orders addresses numerically (192.168.1.9 before 192.168.1.10); the integration's device list uses the same order.
+
 ## 5.3.1 (2026-12-05)
 
 - Live updates no longer redraw the whole map: unchanged data leaves the card untouched, and changed devices update only their part, keeping scroll position, focus, typed search text, open rows and the selected device.

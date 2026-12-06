@@ -141,6 +141,73 @@ title: Network Map
 router_ip: 192.168.1.1
 ```
 
+## Card sizes for dashboards
+
+Without `variant` the card is the full map, exactly as before. For pages built
+from pill buttons (for example bubble-card or button-card) choose a small size.
+It shows one summary from the integration's entities: devices online, new or
+unknown devices (amber) and the last scan. Tapping it opens the full map in a
+window; on a phone the window covers the screen.
+
+```yaml
+# One-row pill button, half width on a phone
+type: custom:ha-network-map
+variant: button
+grid_options:
+  columns: 6
+  rows: 1
+```
+
+```yaml
+# Full-width pill with the Scan now action (administrators only)
+type: custom:ha-network-map
+variant: button
+appearance: pill
+grid_options:
+  columns: 12
+  rows: 1
+```
+
+```yaml
+# Tile, 1–2 rows
+type: custom:ha-network-map
+variant: tile
+```
+
+```yaml
+# Compact: name and state, one summary line, the action
+type: custom:ha-network-map
+variant: compact
+name: Home network
+```
+
+| Option | Values | Default |
+|---|---|---|
+| `variant` | `button`, `tile`, `compact`, `full` | none (the full map as before) |
+| `appearance` | `card`, `flat` (no background, for pop-ups and stacks), `pill` | `card` |
+| `accent` | `state`, `theme` | `state` |
+| `icon`, `name` | any MDI icon, any text | `mdi:lan`, the title |
+| `show_icon`, `show_name`, `show_state` | `true` / `false` | `true` |
+| `tap_target` | `full`, `more-info` (with `tap_entity`), `navigate` (with `navigation_path`) | `full` |
+| `hold_action`, `double_tap_action` | `none`, `full`, `more-info`, `navigate` | `none` |
+| `quick_actions` | `[scan]` or `[]` | `[scan]` |
+| `tabs` | any of `devices`, `topology`, `comparison`, `bindings` | all |
+| `default_tab` | one of the visible tabs | `devices` |
+| `show_header`, `show_help`, `show_support` | `true` / `false` | `true` |
+
+The **Scan now** action appears only for administrators and sends the same
+request as the full card's **Rescan**. Other users see the summary read-only;
+small sizes never read the device list. Below 240 px (half width on a phone) a
+button or tile shows only icon, name and state. Card-mod and themes can set
+`--ha-tools-card-background`, `--ha-tools-card-border`, `--ha-tools-card-radius`,
+`--ha-tools-pill-height` and `--ha-tools-accent` on the card.
+
+**Polski:** Bez `variant` karta wygląda jak dotąd. `variant: button`, `tile` lub
+`compact` pokazuje jedno podsumowanie z encji integracji (urządzenia online, nowe
+lub nieznane urządzenia na bursztynowo, ostatni skan); dotknięcie otwiera pełną
+mapę w oknie. Akcja **Skanuj teraz** jest tylko dla administratora; pozostali
+domownicy widzą podsumowanie tylko do odczytu.
+
 ## Bindings: optional links to device trackers
 
 A binding links a device already displayed on the map to a Home Assistant
@@ -168,7 +235,12 @@ count is the number of devices the map lists by default: devices with an IP or
 MAC address that an administrator has not hidden. Integration and service entries
 without an address are not counted. Values are
 unknown until a scan completes, including when no measurements exist after a
-restart. It also provides a **Scan network** button, disabled by default in the
+restart. **New device detected** is on when the last completed scan proved a
+newly seen device and stays on until the next scan; it is unknown when a scan
+cannot prove it (the first scan, a changed scan policy or partial coverage, for
+example devices without an IP address). Its attributes are counts only:
+`new_devices`, `unidentified_devices` and `coverage`. **Scan in progress**
+(diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
 pressing it invokes the existing administrator-only scan service with the caller's
 context. Home Assistant system automations follow the service's usual privilege
@@ -189,7 +261,9 @@ entities** (or **Settings → Entities**, search "Network Map").
 
 **Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
-skanowania wartości są nieznane. Przycisk **Scan network** jest domyślnie
+skanowania wartości są nieznane. **Wykryto nowe urządzenie** jest włączony, gdy
+ostatni skan potwierdził nowe urządzenie (atrybuty to tylko liczby), a
+**Skanowanie w toku** (diagnostyczny) w trakcie skanu. Przycisk **Scan network** jest domyślnie
 wyłączony; administrator może go włączyć w ustawieniach encji urządzenia.
 Wywołuje on istniejącą usługę administratora z kontekstem osoby wywołującej;
 automatyzacje systemowe podlegają zwykłym zasadom tej usługi. Konfiguracja,
@@ -338,6 +412,8 @@ action:
   hidden by an administrator are stored in Home Assistant
   (`.storage/ha_network_map.hidden_devices`). Scan results are not persisted in
   the browser.
+- Entities, their attributes and the integration diagnostics carry counts,
+  times and settings only: no device names, IP or MAC addresses.
 - No telemetry, no analytics, no CDN-hosted assets.
 
 ## FAQ
