@@ -163,6 +163,10 @@ class ScanHistory:
         """No Store call, no migration and no discovery. Caller enforces admin."""
         return {"status":self._status,"snapshots":[metadata(s) for s in self._retained()]}
 
+    def saved_count(self) -> int:
+        """Number of retained saved scans (diagnostics; no content)."""
+        return len(self._retained())
+
     def event_baseline(self):
         """Return the latest complete, identity-safe baseline for local events.
 

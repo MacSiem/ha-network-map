@@ -23,6 +23,7 @@ import logging
 import math
 import re
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from copy import deepcopy
 from typing import Any, Iterable
@@ -184,6 +185,12 @@ class NetworkScanner:
         self._last_scan_finished_at: float | None = None
         self._scan_lock = asyncio.Lock()
         self._listeners: set = set()
+        # Native observations (counts only, never names or addresses):
+        # whether a scan is running, and what the last completed scan proved.
+        self._scanning = False
+        self._new_devices: int | None = None
+        self._unidentified_devices: int | None = None
+        self._last_coverage: str | None = None
         baseline = history.event_baseline() if history and hasattr(history, "event_baseline") else None
         self._event_baseline = baseline
 
@@ -279,7 +286,7 @@ class NetworkScanner:
         if self._scan_lock.locked():
             return self.get_status() | {"queued": True}
 
-        async with self._scan_lock:
+        async with self._scan_lock, self._scan_activity():
             self._last_scan_started_at = time.time()
             # Refresh the device list before probing — registry may have
             # changed since the previous scan.
@@ -380,9 +387,39 @@ class NetworkScanner:
                     self._history_status = "save_failed"
                     _LOGGER.warning("Completed scan history unavailable")
             self._emit_new_device_event(snapshot)
-            self._notify_listeners()
+            # Entities are refreshed when _scan_activity ends, right after this.
             # The operation has finished; the lock exits before the caller sees this result.
             return self.get_status() | {"queued": False}
+
+    @asynccontextmanager
+    async def _scan_activity(self):
+        """Mark a scan as running for native entities, also when it fails."""
+        self._scanning = True
+        self._notify_listeners()
+        try:
+            yield
+        finally:
+            self._scanning = False
+            self._notify_listeners()
+
+    @property
+    def scan_in_progress(self) -> bool:
+        """True while an explicitly requested scan holds the scan lock."""
+        return self._scanning
+
+    def observations(self) -> dict[str, int | None]:
+        """Counts from the last completed scan; None when it could not tell.
+
+        ``new_devices`` is set only when the scan had full coverage and the
+        same measurement policy as the previous one, exactly like the
+        ``ha_network_map_new_device`` event. ``unidentified_devices`` counts
+        scanned devices without a stable identity (no device or MAC, or shared).
+        """
+        return {
+            "new_devices": self._new_devices,
+            "unidentified_devices": self._unidentified_devices,
+            "coverage": self._last_coverage,
+        }
 
     def close(self) -> None:
         """Reject late capture after integration unload without new probes."""
@@ -407,6 +444,10 @@ class NetworkScanner:
 
     def _emit_new_device_event(self, snapshot: dict[str, Any]) -> None:
         """Emit one benign edge-triggered event for a proven newly known device."""
+        unidentified = snapshot.get("unknown_identity_count")
+        self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
+        self._new_devices = None
+        self._last_coverage = snapshot["coverage"] if snapshot.get("coverage") in ("full", "partial") else None
         if snapshot["coverage"] != "full":
             return
         method = snapshot["method"]
@@ -423,6 +464,7 @@ class NetworkScanner:
         # policy, or an incomplete capture cannot establish a new device.
         if baseline is not None and baseline[1] == fingerprint:
             new_count = len(identities - baseline[0])
+            self._new_devices = new_count
             if new_count:
                 # The scanner helpers are also deliberately usable without a
                 # running Home Assistant event bus. Production always has one;

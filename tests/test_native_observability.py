@@ -34,19 +34,24 @@ def _stub_homeassistant():
     sensor.SensorStateClass = types.SimpleNamespace(MEASUREMENT="measurement")
     button = types.ModuleType("homeassistant.components.button")
     button.ButtonEntity = type("ButtonEntity", (Entity,), {})
+    binary_sensor = types.ModuleType("homeassistant.components.binary_sensor")
+    binary_sensor.BinarySensorEntity = type("BinarySensorEntity", (Entity,), {})
+    binary_sensor.BinarySensorDeviceClass = types.SimpleNamespace(RUNNING="running")
     entity_module.DeviceInfo = lambda **kwargs: kwargs
-    entity_module.EntityCategory = types.SimpleNamespace(CONFIG="config")
+    entity_module.EntityCategory = types.SimpleNamespace(CONFIG="config", DIAGNOSTIC="diagnostic")
 
     ha.components = components
     ha.helpers = helpers
     components.sensor = sensor
     components.button = button
+    components.binary_sensor = binary_sensor
     helpers.entity = entity_module
     sys.modules.update({
         "homeassistant": ha,
         "homeassistant.components": components,
         "homeassistant.components.sensor": sensor,
         "homeassistant.components.button": button,
+        "homeassistant.components.binary_sensor": binary_sensor,
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.entity": entity_module,
         "homeassistant.exceptions": exceptions,
@@ -73,6 +78,7 @@ const = _load("const")
 _load("native")
 sensor = _load("sensor")
 button = _load("button")
+binary_sensor_platform = _load("binary_sensor")
 
 
 class Scanner:
@@ -83,6 +89,11 @@ class Scanner:
         }
         self.listeners = []
         self.presses = 0
+        self.scan_in_progress = False
+        self.observed = {"new_devices": None, "unidentified_devices": None, "coverage": None}
+
+    def observations(self):
+        return dict(self.observed)
 
     def get_status(self):
         return self.status
@@ -145,3 +156,33 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         self.assertEqual(scanner.presses, 1)
         self.assertEqual(calls[-1][:4], (const.DOMAIN, "scan", {}, True))
         self.assertIs(calls[-1][-1], control._context)
+
+
+class DashboardEntitiesTests(unittest.TestCase):
+    def test_new_device_and_scan_in_progress_report_counts_only(self):
+        scanner = Scanner()
+        entry = types.SimpleNamespace(entry_id="entry-id")
+        hass = types.SimpleNamespace(data={const.DOMAIN: {const.DATA_SCANNER: scanner}})
+        entities = []
+        asyncio.run(binary_sensor_platform.async_setup_entry(hass, entry, entities.extend))
+        new_device, scanning = entities
+        self.assertEqual({entity._attr_unique_id for entity in entities}, {"entry-id_new_device", "entry-id_scan_in_progress"})
+        self.assertEqual((new_device._attr_translation_key, scanning._attr_translation_key), ("new_device", "scan_in_progress"))
+        self.assertEqual(scanning._attr_entity_category, "diagnostic")
+        self.assertEqual(scanning._attr_device_class, "running")
+        self.assertIsNone(new_device.is_on)
+        self.assertFalse(scanning.is_on)
+        scanner.observed.update(new_devices=2, unidentified_devices=1, coverage="full")
+        scanner.scan_in_progress = True
+        self.assertTrue(new_device.is_on)
+        self.assertTrue(scanning.is_on)
+        self.assertEqual(new_device.extra_state_attributes, {"new_devices": 2, "unidentified_devices": 1, "coverage": "full"})
+        scanner.observed.update(new_devices=0)
+        self.assertFalse(new_device.is_on)
+        # Both refresh from the same scanner listener as the count sensors.
+        for entity in entities:
+            asyncio.run(entity.async_added_to_hass())
+        self.assertEqual(len(scanner.listeners), 2)
+        for listener in scanner.listeners:
+            listener()
+        self.assertEqual([getattr(entity, "_writes", 0) for entity in entities], [1, 1])

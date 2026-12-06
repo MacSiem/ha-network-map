@@ -537,6 +537,65 @@ class NativeObservabilityScanTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, [])
 
 
+class DashboardObservationTests(unittest.IsolatedAsyncioTestCase):
+    """Counts behind the new-device and scan-in-progress entities."""
+
+    make_scanner = NativeObservabilityScanTests.make_scanner
+
+    async def test_observations_follow_the_new_device_event_rules(self):
+        network, phase, events = self.make_scanner()
+        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": None, "coverage": None})
+        await network.scan(ports=[80])
+        # First sample cannot prove a new device.
+        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "full"})
+        phase[0] = 1
+        await network.scan(ports=[80])
+        self.assertEqual(network.observations()["new_devices"], 1)
+        await network.scan(ports=[80])
+        self.assertEqual(network.observations()["new_devices"], 0)
+        # A partial scan never claims a count.
+        original = network._merge_registry_sources
+
+        def merge_with_zigbee():
+            original()
+            network._devices["z"] = scanner.Device(key="z", name="Zigbee", kind="zigbee")
+
+        network._merge_registry_sources = merge_with_zigbee
+        await network.scan(ports=[80])
+        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "partial"})
+
+    async def test_scan_in_progress_is_reported_and_cleared_after_success_and_failure(self):
+        network, phase, events = self.make_scanner()
+        seen = []
+        network.async_add_listener(lambda: seen.append(network.scan_in_progress))
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def probe(*args):
+            entered.set()
+            await release.wait()
+            return "open"
+
+        network._tcp_status = probe
+        self.assertFalse(network.scan_in_progress)
+        pending = asyncio.create_task(network.scan(ports=[80]))
+        await entered.wait()
+        self.assertTrue(network.scan_in_progress)
+        self.assertEqual(seen, [True])
+        release.set()
+        await pending
+        self.assertFalse(network.scan_in_progress)
+        self.assertEqual(seen, [True, False])
+
+        async def broken(*args):
+            raise RuntimeError("fixture failure")
+
+        network._tcp_status = broken
+        with self.assertRaises(RuntimeError):
+            await network.scan(ports=[80])
+        self.assertFalse(network.scan_in_progress)
+        self.assertEqual(seen, [True, False, True, False])
+
+
 class DeviceListIpOrderTests(unittest.TestCase):
     """S1: list_devices orders IPv4 numerically per octet, not as text."""
 

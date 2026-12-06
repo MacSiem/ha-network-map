@@ -39,6 +39,33 @@
         "name": "Ostatni udany skan"
       }
     },
+    "binary_sensor": {
+      "new_device": {
+        "name": "Wykryto nowe urządzenie",
+        "state": {
+          "on": "Wykryto",
+          "off": "Brak"
+        },
+        "state_attributes": {
+          "new_devices": {
+            "name": "Nowe urządzenia"
+          },
+          "unidentified_devices": {
+            "name": "Niezidentyfikowane urządzenia"
+          },
+          "coverage": {
+            "name": "Pokrycie skanu",
+            "state": {
+              "full": "Pełne",
+              "partial": "Częściowe"
+            }
+          }
+        }
+      },
+      "scan_in_progress": {
+        "name": "Skanowanie w toku"
+      }
+    },
     "button": {
       "scan": {
         "name": "Skanuj sieć"

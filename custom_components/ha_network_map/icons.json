@@ -1,0 +1,44 @@
+{
+  "entity": {
+    "sensor": {
+      "devices": {
+        "default": "mdi:lan"
+      },
+      "online": {
+        "default": "mdi:lan-connect"
+      },
+      "offline": {
+        "default": "mdi:lan-disconnect"
+      },
+      "last_successful_scan": {
+        "default": "mdi:clock-check-outline"
+      }
+    },
+    "binary_sensor": {
+      "new_device": {
+        "default": "mdi:devices",
+        "state": {
+          "on": "mdi:new-box",
+          "off": "mdi:devices"
+        }
+      },
+      "scan_in_progress": {
+        "default": "mdi:radar",
+        "state": {
+          "on": "mdi:radar",
+          "off": "mdi:lan-check"
+        }
+      }
+    },
+    "button": {
+      "scan": {
+        "default": "mdi:lan-connect"
+      }
+    }
+  },
+  "services": {
+    "scan": {
+      "service": "mdi:lan-connect"
+    }
+  }
+}

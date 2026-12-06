@@ -39,6 +39,33 @@
         "name": "Last successful scan"
       }
     },
+    "binary_sensor": {
+      "new_device": {
+        "name": "New device detected",
+        "state": {
+          "on": "Detected",
+          "off": "None"
+        },
+        "state_attributes": {
+          "new_devices": {
+            "name": "New devices"
+          },
+          "unidentified_devices": {
+            "name": "Unidentified devices"
+          },
+          "coverage": {
+            "name": "Scan coverage",
+            "state": {
+              "full": "Full",
+              "partial": "Partial"
+            }
+          }
+        }
+      },
+      "scan_in_progress": {
+        "name": "Scan in progress"
+      }
+    },
     "button": {
       "scan": {
         "name": "Scan network"

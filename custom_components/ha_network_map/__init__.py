@@ -41,7 +41,7 @@ from .websocket_api import SCAN_FIELDS, async_register_commands
 _LOGGER = logging.getLogger(__name__)
 DATA_LIFECYCLE_LOCK = "ha_network_map_lifecycle_lock"
 DATA_FRONTEND_CLEANUP_PENDING = "_frontend_cleanup_pending"
-PLATFORMS = ["sensor", "button"]
+PLATFORMS = ["sensor", "binary_sensor", "button"]
 
 
 def refresh_interval_from_options(options) -> int:
