@@ -226,7 +226,7 @@ async def test_device_list_is_read_again_once_home_assistant_has_started(hass, m
     assert hass.states.get("sensor.network_map_offline").state == "0"
 
     # The printer's integration registers it later during startup (same device id).
-    source = next(iter(printer.config_entries))
+    source = hass.config_entries.async_entries("synthetic_source")[0].entry_id
     restored = reg.async_get_or_create(
         config_entry_id=source, identifiers=printer.identifiers, connections=printer.connections,
         name="Printer", configuration_url="http://192.168.1.3/",
