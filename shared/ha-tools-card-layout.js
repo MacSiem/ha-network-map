@@ -1,5 +1,6 @@
-// HA Tools card layout DB1: variants, sections grid, appearance, tap/hold/double
-// actions, small-card summary rendering, ha-form editor schema and guarded
+// HA Tools card layout DB1 1.0.1 (ha-tools-shared shared/ha-tools-card-layout.js):
+// variants, sections grid, appearance, tap/hold/double actions, small-card
+// summary rendering, full-card dialog, ha-form editor schema and guarded
 // registration. Vendored inside each consumer's closure, never a window API.
 //
 // Contract for consumers (one card):
@@ -12,10 +13,13 @@
 //                       L.bindCardActions(root.querySelector('[data-hat-open]'), {
 //                         tap: () => L.fireTapAction(this, L.tapAction(this._layout), {tagName, config: L.fullConfigFor(this._raw), hass}),
 //                         hold: ..., doubleTap: ... });
+//   full card         reads showTitle(config): false inside the full-card dialog, where
+//                       only the card's own title text is hidden (actions, status stay).
 //   `variant` absent (normalized.variant === null) means the tool's own legacy
 //   rendering and SPEC.fullGrid: existing YAML must render exactly as before.
 //   Persist the raw config; the normalized object is runtime-only.
 function createCardLayoutV1() {
+  const VERSION = '1.0.1';
   const VARIANTS = ['button', 'tile', 'compact', 'full'];
   const TAP_KINDS = ['full', 'more-info', 'navigate'];
   const GESTURE_KINDS = ['none', 'full', 'more-info', 'navigate'];
@@ -35,6 +39,10 @@ function createCardLayoutV1() {
   // Shared by layoutCss and estimateRows: every text line is nowrap+ellipsis
   // and actions never wrap, so heights do not depend on the card width.
   const METRICS = {row:56, gap:8, pad:8, icon:36, line:20, small:16, action:36, lineGap:4};
+  // Button and tile wider than 140 px follow Bubble Card's button (measured on
+  // a live dashboard): 42 px icon circle, 24 px glyph, 10 px to the text, 13/18
+  // name, 12/18 state at 70 % opacity, 16 px after the text.
+  const BUTTON = {icon:42, glyph:24, textGap:10, name:13, state:12, line:18, end:16, stateOpacity:0.7};
   const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
   const ICON = /^[a-z0-9-]+:[a-z0-9-]+$/;
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -212,7 +220,8 @@ function createCardLayoutV1() {
     return {kind:'none'};
   }
   // Dispatches HA's own frontend events; never calls services. Returns true
-  // when handled. 'open-full' needs fullCard = {tagName, config, hass?, title?, language?}.
+  // when handled. 'open-full' needs fullCard = {tagName, config, hass?, title?, language?};
+  // the dialog title is the small card's name, title or tool name (displayNameFor).
   function fireTapAction(host, descriptor, fullCard) {
     const win = host?.ownerDocument?.defaultView || (typeof window !== 'undefined' ? window : null);
     if (!win || !descriptor) return false;
@@ -257,15 +266,33 @@ function createCardLayoutV1() {
   }
   // The config given to the full card inside the dialog: same tool settings,
   // full layout, no small-card keys (prevents a dialog opening a dialog).
+  // The dialog header already shows the title, so show_title: false asks the
+  // card to hide only its own title text; its header actions and status stay.
+  // show_header is never set here: an explicit value in the YAML passes through.
+  // A card that ignores show_title shows the title twice, which is harmless.
   function fullConfigFor(config = {}) {
     const out = copy(config);
     for (const key of ['compact', 'tap_target', 'tap_entity', 'navigation_path', 'hold_action', 'double_tap_action', 'appearance', 'accent', 'show_icon', 'show_name', 'show_state', 'icon', 'name', 'quick_actions']) delete out[key];
     out.variant = 'full';
+    out.show_title = config?.show_title === true;
     return out;
+  }
+  // Whether a card shows its own title text (false only for show_title: false).
+  const showTitle = config => config?.show_title !== false;
+  // The full-card dialog title of a small card: its `name`, then its `title`,
+  // then the tool's name, as renderSummary writes it on the [data-hat-open]
+  // element; '' when absent.
+  function displayNameFor(host) {
+    const el = host?.shadowRoot?.querySelector?.('[data-hat-open][data-hat-name]');
+    return el ? el.getAttribute('data-hat-name') || '' : '';
   }
 
   // ---- full card dialog ---------------------------------------------------
   const DIALOG_TAG = 'ha-tools-full-card-dialog-v1';
+  // Behaviour revision of the dialog element. A window defines the element
+  // once; when an older bundle defined it first, this copy uses its own tag
+  // (DIALOG_TAG-r<revision>) instead of the older behaviour.
+  const DIALOG_REVISION = 1;
   const DIALOG_CSS = `:host{position:fixed;inset:0;z-index:8;pointer-events:none}
 dialog{pointer-events:auto;box-sizing:border-box;inline-size:min(calc(100vw - 32px),960px);max-inline-size:none;max-block-size:calc(100dvh - 32px);padding:0;border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,#e0e0e0));border-radius:var(--ha-dialog-border-radius,var(--ha-card-border-radius,12px));background:var(--ha-dialog-surface-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);overflow:hidden;display:flex;flex-direction:column}
 dialog:not([open]){display:none}
@@ -275,17 +302,63 @@ h2{flex:1;min-inline-size:0;margin:0;font-size:18px;line-height:24px;font-weight
 button{display:grid;place-items:center;inline-size:44px;block-size:44px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
 .body{overflow:auto;overscroll-behavior:contain;padding:8px;min-block-size:0}
+[data-hat-guard]{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;opacity:0}
 @media (max-width:599px){dialog{inline-size:100vw;block-size:100dvh;max-block-size:100dvh;margin:0;border:0;border-radius:0}}`;
+  // Sequential focus order of a subtree, across open shadow roots and slots
+  // (flat tree order). Hidden, disabled and inert elements are skipped.
+  function tabbableElements(root) {
+    const out = [];
+    const visible = el => typeof el.checkVisibility === 'function' ? el.checkVisibility({visibilityProperty:true, checkVisibilityCSS:true}) : el.getClientRects?.().length > 0;
+    const tabbable = el => el.tabIndex >= 0 && el.disabled !== true && !el.matches?.(':disabled') && !el.inert && !el.hasAttribute?.('data-hat-guard') && visible(el);
+    const children = node => {
+      if (node.shadowRoot) return [...node.shadowRoot.children];
+      if (node.localName === 'slot' && typeof node.assignedElements === 'function') {
+        const assigned = node.assignedElements({flatten:true});
+        if (assigned.length) return assigned;
+      }
+      return [...(node.children || [])];
+    };
+    const visit = node => { for (const el of children(node)) { if (el.inert) continue; if (tabbable(el)) out.push(el); visit(el); } };
+    visit(root);
+    return out;
+  }
+  // Where Tab / Shift+Tab must move focus so it never leaves the modal dialog;
+  // null lets the browser move it. `inside` = focus is in the dialog,
+  // `active` = the deepest focused element, `list` = tabbableElements(dialog).
+  function tabTrapTarget({shift = false, inside = true, active = null, list = []} = {}) {
+    if (!list.length) return null;
+    const first = list[0], last = list[list.length - 1];
+    if (!inside) return shift ? last : first;
+    if (!shift && active === last) return first;
+    if (shift && active === first) return last;
+    return null;
+  }
+  // Focused elements from the document down through open shadow roots.
+  function activeChain(doc) {
+    const chain = [];
+    for (let a = doc.activeElement; a; a = a.shadowRoot?.activeElement) chain.push(a);
+    return chain;
+  }
+  // True when `el` sits inside an open modal <dialog> other than `own`.
+  function inOtherModal(el, own) {
+    for (let n = el; n; n = n.parentNode || n.host) if (n !== own && n.localName === 'dialog' && n.matches?.(':modal')) return true;
+    return false;
+  }
   // Defined once per window, whichever bundle loads first.
   function defineFullCardDialog(win) {
-    if (win.customElements.get(DIALOG_TAG)) return DIALOG_TAG;
-    win.customElements.define(DIALOG_TAG, class extends win.HTMLElement {
+    const existing = win.customElements.get(DIALOG_TAG);
+    if (existing && (existing.haToolsRevision || 0) >= DIALOG_REVISION) return DIALOG_TAG;
+    const tag = existing ? `${DIALOG_TAG}-r${DIALOG_REVISION}` : DIALOG_TAG;
+    if (win.customElements.get(tag)) return tag;
+    win.customElements.define(tag, class extends win.HTMLElement {
+      static get haToolsRevision() { return DIALOG_REVISION; }
       open({tagName, config, hass, title, language, opener}) {
         const doc = this.ownerDocument, view = doc.defaultView, pl = String(language || '').startsWith('pl');
         const root = this.shadowRoot || this.attachShadow({mode:'open'});
-        root.innerHTML = `<style>${DIALOG_CSS}</style><dialog aria-labelledby="t"><header><h2 id="t"></h2><button type="button" data-close><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="body"></div></dialog>`;
+        root.innerHTML = `<style>${DIALOG_CSS}</style><dialog aria-labelledby="t" aria-modal="true"><header><h2 id="t"></h2><button type="button" data-close autofocus><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="body"></div><span data-hat-guard tabindex="0" aria-hidden="true"></span></dialog>`;
         root.querySelector('h2').textContent = title ? String(title) : '';
-        root.querySelector('[data-close]').setAttribute('aria-label', pl ? 'Zamknij' : 'Close');
+        const close = root.querySelector('[data-close]');
+        close.setAttribute('aria-label', pl ? 'Zamknij' : 'Close');
         const card = doc.createElement(tagName);
         card.setConfig(copy(config || {}));
         if (hass) card.hass = hass;
@@ -295,19 +368,81 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
         this._popstate = () => { if (view.history.state?.haToolsFullCard !== this._id) this.close(true); };
         const dialog = root.querySelector('dialog');
         dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
-        root.querySelector('[data-close]').addEventListener('click', () => this.close());
+        close.addEventListener('click', () => this.close());
+        // Focus trap: Tab after the last control and Shift+Tab before the close
+        // button wrap around, so focus never reaches the page or browser chrome.
+        // A dialog Home Assistant opens on top (more-info from a row in the
+        // full card) keeps its own focus; ours resumes when it closes.
+        this._keydown = event => {
+          if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+          const chain = activeChain(doc), active = chain[chain.length - 1] || null, inside = chain.includes(this);
+          if (!inside && inOtherModal(active, dialog)) return;
+          const target = tabTrapTarget({shift:event.shiftKey, inside, active, list:tabbableElements(dialog)});
+          if (target) { event.preventDefault(); target.focus(); }
+        };
+        this._lastFocus = null;
+        dialog.addEventListener('focusin', event => { this._lastFocus = event.composedPath()[0] || null; });
+        this._dialogClosed = () => setTimeout(() => {
+          if (!this._id) return;
+          const chain = activeChain(doc), active = chain[chain.length - 1] || null;
+          if (chain.includes(this) || inOtherModal(active, dialog)) return;
+          (this._lastFocus?.isConnected ? this._lastFocus : close).focus({preventScroll:true});
+        }, 0);
+        // Navigation from inside the full card leaves the dialog behind.
+        this._href = view.location.href;
+        this._location = () => { if (view.location.href !== this._href) this.close(true); };
+        root.querySelector('[data-hat-guard]').addEventListener('focus', () => close.focus());
+        doc.addEventListener('keydown', this._keydown, true);
         view.history.pushState({...(view.history.state || {}), haToolsFullCard:this._id}, '', view.location.href);
         view.addEventListener('popstate', this._popstate);
+        view.addEventListener('location-changed', this._location);
+        view.addEventListener('dialog-closed', this._dialogClosed);
         dialog.showModal();
+        this._setBackground(true);
+        if (root.activeElement !== close) close.focus();
         return this;
+      }
+      // The page behind the modal is inert and hidden from assistive technology
+      // while it is open; only what this dialog changed is restored. Mounted in
+      // Home Assistant's root, that is the branch holding the page and the
+      // opener plus the other body children; HA's own dialogs mounted beside
+      // it stay usable, so more-info opened from the full card works.
+      _backgroundTargets() {
+        const doc = this.ownerDocument, mount = this.parentNode;
+        const skip = el => el === this || el.inert || ['script', 'style', 'link', 'template', 'meta'].includes(el.localName);
+        if (!mount || mount === doc.body) return [...doc.body.children].filter(el => !skip(el));
+        let branch = null;
+        for (let n = this._opener; n; n = n.parentNode || n.host) if (n.parentNode === mount) { branch = n; break; }
+        return [...[...mount.children].filter(el => !skip(el) && (el === branch || el.localName === 'home-assistant-main')),
+          ...[...doc.body.children].filter(el => el !== mount.host && !skip(el))];
+      }
+      _setBackground(hidden) {
+        if (hidden) {
+          this._background = [];
+          for (const el of this._backgroundTargets()) {
+            this._background.push([el, el.getAttribute('aria-hidden')]);
+            el.inert = true; el.setAttribute('aria-hidden', 'true');
+          }
+          return;
+        }
+        for (const [el, aria] of this._background || []) {
+          el.inert = false;
+          if (aria === null) el.removeAttribute('aria-hidden'); else el.setAttribute('aria-hidden', aria);
+        }
+        this._background = [];
       }
       set hass(value) { if (this._card) this._card.hass = value; }
       get card() { return this._card || null; }
+      disconnectedCallback() { if (this._id) this.close(true); }
       close(fromHistory = false) {
         if (!this._id) return;
-        const view = this.ownerDocument.defaultView, id = this._id;
+        const doc = this.ownerDocument, view = doc.defaultView, id = this._id;
         this._id = null;
         view.removeEventListener('popstate', this._popstate);
+        view.removeEventListener('location-changed', this._location);
+        view.removeEventListener('dialog-closed', this._dialogClosed);
+        doc.removeEventListener('keydown', this._keydown, true);
+        this._setBackground(false);
         this.shadowRoot?.querySelector('dialog')?.close();
         if (!fromHistory && view.history.state?.haToolsFullCard === id) view.history.back();
         this.remove();
@@ -315,22 +450,29 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
         this.dispatchEvent(new view.CustomEvent('closed'));
       }
     });
-    return DIALOG_TAG;
+    return tag;
   }
   const openDialogs = new WeakMap();
-  // Native <dialog>.showModal(): focus stays inside, Esc and browser back
-  // close it, full-screen sheet below 600 px. Forward hass with handle.hass = hass.
+  // Native <dialog>.showModal() plus a focus trap and an inert page behind it:
+  // Tab wraps inside, Esc and browser back close it, focus returns to the
+  // opener, full-screen sheet below 600 px. Forward hass with handle.hass = hass.
+  // Mounted where Home Assistant mounts its own dialogs (the home-assistant
+  // shadow root; document.body elsewhere), so the frontend events of the full
+  // card (hass-more-info, hass-action, show-dialog, hass-notification,
+  // context-request ...) reach HA's root listeners on their normal path.
+  // The title is the small card's name, then its title, then the tool's name
+  // (displayNameFor), then options.title, then the config's title.
   function openFullCardDialog(host, tagName, fullConfig, options = {}) {
     const doc = host.ownerDocument, win = doc.defaultView;
     const current = openDialogs.get(host);
     if (current?.isConnected) return current;
-    defineFullCardDialog(win);
-    const element = doc.createElement(DIALOG_TAG);
-    doc.body.append(element);
+    const element = doc.createElement(defineFullCardDialog(win));
+    const ha = doc.querySelector('home-assistant');
+    (ha?.shadowRoot || doc.body).append(element);
     const opener = options.opener || host.shadowRoot?.activeElement || host;
     try {
       element.open({tagName, config:fullConfig, hass:options.hass ?? host.hass ?? host._hass,
-        title:options.title ?? fullConfig?.title, language:options.language ?? (host.hass ?? host._hass)?.language, opener});
+        title:displayNameFor(host) || options.title || fullConfig?.title, language:options.language ?? (host.hass ?? host._hass)?.language, opener});
     } catch (error) { element.remove(); throw error; }
     openDialogs.set(host, element);
     element.addEventListener('closed', () => { if (openDialogs.get(host) === element) openDialogs.delete(host); });
@@ -347,11 +489,14 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
       vars['--hat-l-bg'] = 'var(--ha-tools-card-background,transparent)';
       vars['--hat-l-border'] = 'var(--ha-tools-card-border,none)';
     }
-    if (normalized.accent === 'theme') vars['--hat-l-accent'] = 'var(--ha-tools-accent,var(--primary-color,#03a9f4))';
+    if (normalized.accent === 'theme') {
+      vars['--hat-l-accent'] = 'var(--ha-tools-accent,var(--primary-color,#03a9f4))';
+      vars['--hat-l-glyph'] = 'var(--hat-l-accent)';
+    }
     return vars;
   }
   const styleAttr = vars => Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';');
-  const m = METRICS;
+  const m = METRICS, b = BUTTON;
   const layoutCss = `.hat-l{container-type:inline-size;box-sizing:border-box;min-inline-size:0;block-size:100%;overflow:hidden;font:inherit;color:var(--primary-text-color,#212121);
 --hat-l-state:var(--secondary-text-color,#727272);
 --hat-l-bg:var(--ha-tools-card-background,var(--ha-card-background,var(--card-background-color,#fff)));
@@ -359,13 +504,16 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
 --hat-l-radius:var(--ha-tools-card-radius,var(--ha-card-border-radius,12px));
 --hat-l-pill-h:var(--ha-tools-pill-height,${m.row}px);
 --hat-l-accent:var(--ha-tools-accent,var(--hat-l-state));
+--hat-l-icon-bg:var(--ha-tools-icon-background,var(--bubble-button-icon-background-color,var(--bubble-icon-background-color,var(--secondary-background-color,#e5e5e5))));
+--hat-l-glyph:var(--ha-tools-icon-color,var(--bubble-icon-color,var(--primary-text-color,#212121)));
 background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-radius);display:flex;align-items:center;gap:8px;padding:0 ${m.pad}px}
 .hat-l[data-state=ok]{--hat-l-state:var(--success-color,#43a047)}
 .hat-l[data-state=warn]{--hat-l-state:var(--warning-color,#ffa600)}
 .hat-l[data-state=error]{--hat-l-state:var(--error-color,#db4437)}
 .hat-l[data-state=idle]{--hat-l-state:var(--disabled-text-color,var(--secondary-text-color,#727272))}
+.hat-l[data-state=warn],.hat-l[data-state=error]{--hat-l-glyph:var(--hat-l-accent)}
 .hat-l[data-variant=button]{block-size:var(--hat-l-pill-h)}
-.hat-l-main{flex:1 1 auto;min-inline-size:0;display:flex;align-items:center;gap:10px;align-self:stretch;cursor:pointer;border-radius:inherit;outline:none;-webkit-tap-highlight-color:transparent;user-select:none}
+.hat-l-main{flex:1 1 auto;min-inline-size:0;display:flex;align-items:center;gap:${b.textGap}px;align-self:stretch;cursor:pointer;border-radius:inherit;outline:none;-webkit-tap-highlight-color:transparent;user-select:none}
 .hat-l-main:focus-visible,.hat-l button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}
 .hat-l-icon{flex:none;display:grid;place-items:center;inline-size:${m.icon}px;block-size:${m.icon}px;border-radius:50%;color:var(--hat-l-accent);background:color-mix(in srgb,var(--hat-l-accent) 18%,transparent);--mdc-icon-size:22px}
 .hat-l-text{flex:1 1 auto;min-inline-size:0;display:grid}
@@ -373,7 +521,10 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l-name{font-size:14px;line-height:${m.line}px;font-weight:500}
 .hat-l-line{font-size:12px;line-height:${m.small}px;color:var(--secondary-text-color,#727272)}
 .hat-l-value{font-weight:600;color:var(--primary-text-color,#212121)}
-.hat-l[data-variant=button] .hat-l-name,.hat-l[data-variant=tile] .hat-l-name{font-weight:600}
+.hat-l[data-variant=button] .hat-l-icon,.hat-l[data-variant=tile] .hat-l-icon{inline-size:${b.icon}px;block-size:${b.icon}px;--mdc-icon-size:${b.glyph}px;color:var(--hat-l-glyph);background:var(--hat-l-icon-bg)}
+.hat-l[data-variant=button] .hat-l-text,.hat-l[data-variant=tile] .hat-l-text{padding-inline-end:${b.end - m.pad}px}
+.hat-l[data-variant=button] .hat-l-name,.hat-l[data-variant=tile] .hat-l-name{font-size:${b.name}px;line-height:${b.line}px;font-weight:600}
+.hat-l[data-variant=button] .hat-l-line,.hat-l[data-variant=tile] .hat-l-line{font-size:${b.state}px;line-height:${b.line}px;color:var(--primary-text-color,#212121);opacity:${b.stateOpacity}}
 .hat-l[data-variant=button] .hat-l-value,.hat-l[data-variant=tile] .hat-l-value{font-weight:400;color:inherit}
 .hat-l-line .hat-l-secondary::before{content:" · "}
 .hat-l-actions{flex:none;display:flex;flex-wrap:nowrap;gap:4px;min-inline-size:0}
@@ -388,7 +539,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l-summary{font-size:13px;line-height:${m.line}px;color:var(--secondary-text-color,#727272);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hat-l[data-variant=compact] .hat-l-actions button{flex:1 1 0;min-inline-size:0}
 @container (max-width:239px){.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions,.hat-l[data-variant=button] .hat-l-line .hat-l-secondary,.hat-l[data-variant=tile] .hat-l-line .hat-l-secondary{display:none}.hat-l-action-label{display:none}}
-@container (max-width:140px){.hat-l-name,.hat-l-line .hat-l-secondary,.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions{display:none}.hat-l-main{gap:6px}}
+@container (max-width:140px){.hat-l-name,.hat-l-line .hat-l-secondary,.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions{display:none}.hat-l-main{gap:6px}.hat-l[data-variant=button] .hat-l-icon,.hat-l[data-variant=tile] .hat-l-icon{inline-size:${m.icon}px;block-size:${m.icon}px;--mdc-icon-size:22px}.hat-l[data-variant=button] .hat-l-text,.hat-l[data-variant=tile] .hat-l-text{padding-inline-end:0}.hat-l[data-variant=button] .hat-l-line,.hat-l[data-variant=tile] .hat-l-line{line-height:${m.small}px}}
 @container (max-width:90px){.hat-l-icon{display:none}}`;
 
   function sanitizeSummary(summary = {}) {
@@ -412,6 +563,9 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const variant = ['button', 'tile', 'compact'].includes(n.variant) ? n.variant : 'tile';
     const icon = typeof n.icon === 'string' && ICON.test(n.icon) ? n.icon : s.icon;
     const name = typeof n.name === 'string' && n.name ? n.name : s.name;
+    // Dialog title: the card's name, then its title, then the tool's name.
+    const title = (typeof n.title === 'string' || typeof n.title === 'number') ? String(n.title) : '';
+    const dialogName = typeof n.name === 'string' && n.name ? n.name : title || s.name;
     const showIcon = n.show_icon !== false, showName = n.show_name !== false, showState = n.show_state !== false;
     const limit = variant === 'tile' ? 1 : MAX_QUICK_ACTIONS;
     const allowed = Array.isArray(n.quick_actions) ? n.quick_actions : null;
@@ -419,7 +573,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const spoken = [name, s.value, s.secondary].filter(Boolean).join(', ');
     const style = styleAttr(appearanceVars(n));
     const line = showState && (s.value || s.secondary) ? `<span class="hat-l-line">${s.value ? `<span class="hat-l-value">${esc(s.value)}</span>` : ''}${s.secondary && variant !== 'compact' ? `<span class="hat-l-secondary">${esc(s.secondary)}</span>` : ''}</span>` : '';
-    const main = `<div class="hat-l-main" role="button" tabindex="0" data-hat-open aria-label="${esc(spoken || name || icon)}">`
+    const main = `<div class="hat-l-main" role="button" tabindex="0" data-hat-open data-hat-name="${esc(dialogName)}" aria-label="${esc(spoken || name || icon)}">`
       + (showIcon ? `<span class="hat-l-icon" aria-hidden="true"><ha-icon icon="${esc(icon)}"></ha-icon></span>` : '')
       + `<span class="hat-l-text">${showName && name ? `<span class="hat-l-name">${esc(name)}</span>` : ''}${line}</span></div>`;
     const summaryRow = variant === 'compact' && showState && s.secondary ? `<div class="hat-l-summary">${esc(s.secondary)}</div>` : '';
@@ -553,9 +707,9 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   }
 
   return {
-    VARIANTS, METRICS, GRID:copy(GRID), DIALOG_TAG, layoutCss, tileCss:layoutCss,
+    VERSION, VARIANTS, METRICS, BUTTON_METRICS:copy(BUTTON), GRID:copy(GRID), DIALOG_TAG, DIALOG_REVISION, layoutCss, tileCss:layoutCss,
     normalizeCardLayoutConfig, cardGridOptions, cardSize, estimateRows,
-    tapAction, fireTapAction, bindCardActions, fullConfigFor, defineFullCardDialog, openFullCardDialog,
+    tapAction, fireTapAction, bindCardActions, fullConfigFor, showTitle, displayNameFor, defineFullCardDialog, openFullCardDialog, tabbableElements, tabTrapTarget,
     appearanceVars, renderSummary, renderCardSummary, tileMarkup,
     editorSchema, editorLabels, configForm, mergeEditorValue, registerCardOnce,
   };

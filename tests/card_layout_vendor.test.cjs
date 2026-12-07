@@ -14,11 +14,11 @@ test('card bundle carries the exact shared card layout module with its source ha
   const start = '// HA_CARD_LAYOUT_START\n', end = '\n// HA_CARD_LAYOUT_END';
   assert.equal(source.split(start).length, 2, 'one layout marker pair');
   assert.equal(source.split(start)[1].split(end)[0], canonical, 'bundle closure must be the canonical module');
-  const recorded = source.match(/^\/\/ Provenance: ha-tools-shared shared\/ha-tools-card-layout\.js 1\.0\.0 SHA256 ([0-9a-f]{64})\n\/\/ HA_CARD_LAYOUT_START$/m);
+  const recorded = source.match(/^\/\/ Provenance: ha-tools-shared shared\/ha-tools-card-layout\.js 1\.0\.1 SHA256 ([0-9a-f]{64})\n\/\/ HA_CARD_LAYOUT_START$/m);
   assert.ok(recorded, 'provenance line required');
   assert.equal(recorded[1], createHash('sha256').update(shared).digest('hex'));
-  // ha-tools-shared b75c925: half-width button and tile keep only the main value.
-  assert.equal(recorded[1], '63c748d9cce9dd07af85b92c508cb720ab616bd8aff2348e3fa59c0c72299617');
+  // ha-tools-shared d16c004: card layout 1.0.1 (show_title, dialog modal, Bubble-matched button).
+  assert.equal(recorded[1], '439b779279938250b9b1c932c6f8e9a904ea3f33c9446360959312f816ff599f');
 });
 
 test('below 240 px button and tile hide the secondary text and keep the main value', () => {
