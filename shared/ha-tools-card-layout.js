@@ -1,4 +1,4 @@
-// HA Tools card layout DB1 1.0.1 (ha-tools-shared shared/ha-tools-card-layout.js):
+// HA Tools card layout DB1 1.0.2 (ha-tools-shared shared/ha-tools-card-layout.js):
 // variants, sections grid, appearance, tap/hold/double actions, small-card
 // summary rendering, full-card dialog, ha-form editor schema and guarded
 // registration. Vendored inside each consumer's closure, never a window API.
@@ -19,7 +19,7 @@
 //   rendering and SPEC.fullGrid: existing YAML must render exactly as before.
 //   Persist the raw config; the normalized object is runtime-only.
 function createCardLayoutV1() {
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const VARIANTS = ['button', 'tile', 'compact', 'full'];
   const TAP_KINDS = ['full', 'more-info', 'navigate'];
   const GESTURE_KINDS = ['none', 'full', 'more-info', 'navigate'];
@@ -292,7 +292,7 @@ function createCardLayoutV1() {
   // Behaviour revision of the dialog element. A window defines the element
   // once; when an older bundle defined it first, this copy uses its own tag
   // (DIALOG_TAG-r<revision>) instead of the older behaviour.
-  const DIALOG_REVISION = 1;
+  const DIALOG_REVISION = 2;
   const DIALOG_CSS = `:host{position:fixed;inset:0;z-index:8;pointer-events:none}
 dialog{pointer-events:auto;box-sizing:border-box;inline-size:min(calc(100vw - 32px),960px);max-inline-size:none;max-block-size:calc(100dvh - 32px);padding:0;border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,#e0e0e0));border-radius:var(--ha-dialog-border-radius,var(--ha-card-border-radius,12px));background:var(--ha-dialog-surface-background,var(--card-background-color,#fff));color:var(--primary-text-color,#212121);overflow:hidden;display:flex;flex-direction:column}
 dialog:not([open]){display:none}
@@ -333,6 +333,15 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
     if (shift && active === first) return last;
     return null;
   }
+  // Where focus goes when the dialog closes: the opener while it is still in
+  // the page; after the small card re-rendered (opener replaced), the
+  // [data-hat-open] element of the same card, then the card itself.
+  function returnTarget(opener, host) {
+    if (opener?.isConnected) return opener;
+    if (!host?.isConnected) return null;
+    const open = host.shadowRoot?.querySelector?.('[data-hat-open]');
+    return open?.isConnected ? open : host;
+  }
   // Focused elements from the document down through open shadow roots.
   function activeChain(doc) {
     const chain = [];
@@ -352,7 +361,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
     if (win.customElements.get(tag)) return tag;
     win.customElements.define(tag, class extends win.HTMLElement {
       static get haToolsRevision() { return DIALOG_REVISION; }
-      open({tagName, config, hass, title, language, opener}) {
+      open({tagName, config, hass, title, language, opener, host}) {
         const doc = this.ownerDocument, view = doc.defaultView, pl = String(language || '').startsWith('pl');
         const root = this.shadowRoot || this.attachShadow({mode:'open'});
         root.innerHTML = `<style>${DIALOG_CSS}</style><dialog aria-labelledby="t" aria-modal="true"><header><h2 id="t"></h2><button type="button" data-close autofocus><ha-icon icon="mdi:close" aria-hidden="true"></ha-icon></button></header><div class="body"></div><span data-hat-guard tabindex="0" aria-hidden="true"></span></dialog>`;
@@ -363,7 +372,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
         card.setConfig(copy(config || {}));
         if (hass) card.hass = hass;
         root.querySelector('.body').append(card);
-        this._card = card; this._opener = opener || null;
+        this._card = card; this._opener = opener || null; this._host = host || null;
         this._id = Math.random().toString(36).slice(2);
         this._popstate = () => { if (view.history.state?.haToolsFullCard !== this._id) this.close(true); };
         const dialog = root.querySelector('dialog');
@@ -446,7 +455,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
         this.shadowRoot?.querySelector('dialog')?.close();
         if (!fromHistory && view.history.state?.haToolsFullCard === id) view.history.back();
         this.remove();
-        if (this._opener?.isConnected) this._opener.focus({preventScroll:true});
+        returnTarget(this._opener, this._host)?.focus({preventScroll:true});
         this.dispatchEvent(new view.CustomEvent('closed'));
       }
     });
@@ -472,7 +481,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
     const opener = options.opener || host.shadowRoot?.activeElement || host;
     try {
       element.open({tagName, config:fullConfig, hass:options.hass ?? host.hass ?? host._hass,
-        title:displayNameFor(host) || options.title || fullConfig?.title, language:options.language ?? (host.hass ?? host._hass)?.language, opener});
+        title:displayNameFor(host) || options.title || fullConfig?.title, language:options.language ?? (host.hass ?? host._hass)?.language, opener, host});
     } catch (error) { element.remove(); throw error; }
     openDialogs.set(host, element);
     element.addEventListener('closed', () => { if (openDialogs.get(host) === element) openDialogs.delete(host); });
@@ -488,6 +497,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
     if (normalized.appearance === 'flat') {
       vars['--hat-l-bg'] = 'var(--ha-tools-card-background,transparent)';
       vars['--hat-l-border'] = 'var(--ha-tools-card-border,none)';
+      vars['--hat-l-shadow'] = 'var(--ha-tools-card-box-shadow,none)';
     }
     if (normalized.accent === 'theme') {
       vars['--hat-l-accent'] = 'var(--ha-tools-accent,var(--primary-color,#03a9f4))';
@@ -502,11 +512,12 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
 --hat-l-bg:var(--ha-tools-card-background,var(--ha-card-background,var(--card-background-color,#fff)));
 --hat-l-border:var(--ha-tools-card-border,var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,#e0e0e0)));
 --hat-l-radius:var(--ha-tools-card-radius,var(--ha-card-border-radius,12px));
+--hat-l-shadow:var(--ha-tools-card-box-shadow,var(--bubble-button-box-shadow,var(--bubble-box-shadow,var(--ha-card-box-shadow,none))));
 --hat-l-pill-h:var(--ha-tools-pill-height,${m.row}px);
 --hat-l-accent:var(--ha-tools-accent,var(--hat-l-state));
 --hat-l-icon-bg:var(--ha-tools-icon-background,var(--bubble-button-icon-background-color,var(--bubble-icon-background-color,var(--secondary-background-color,#e5e5e5))));
 --hat-l-glyph:var(--ha-tools-icon-color,var(--bubble-icon-color,var(--primary-text-color,#212121)));
-background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-radius);display:flex;align-items:center;gap:8px;padding:0 ${m.pad}px}
+background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-radius);box-shadow:var(--hat-l-shadow);display:flex;align-items:center;gap:8px;padding:0 ${m.pad}px}
 .hat-l[data-state=ok]{--hat-l-state:var(--success-color,#43a047)}
 .hat-l[data-state=warn]{--hat-l-state:var(--warning-color,#ffa600)}
 .hat-l[data-state=error]{--hat-l-state:var(--error-color,#db4437)}
@@ -709,7 +720,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   return {
     VERSION, VARIANTS, METRICS, BUTTON_METRICS:copy(BUTTON), GRID:copy(GRID), DIALOG_TAG, DIALOG_REVISION, layoutCss, tileCss:layoutCss,
     normalizeCardLayoutConfig, cardGridOptions, cardSize, estimateRows,
-    tapAction, fireTapAction, bindCardActions, fullConfigFor, showTitle, displayNameFor, defineFullCardDialog, openFullCardDialog, tabbableElements, tabTrapTarget,
+    tapAction, fireTapAction, bindCardActions, fullConfigFor, showTitle, displayNameFor, defineFullCardDialog, openFullCardDialog, tabbableElements, tabTrapTarget, returnTarget,
     appearanceVars, renderSummary, renderCardSummary, tileMarkup,
     editorSchema, editorLabels, configForm, mergeEditorValue, registerCardOnce,
   };
