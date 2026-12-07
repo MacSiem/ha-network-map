@@ -1527,6 +1527,52 @@ const NM_SHORT_LABELS = { scan: { en: 'Scan', pl: 'Skanuj' } };
 const _nmEscAttr = s => _esc(s).replace(/'/g, '&#39;');
 const nmShortLabels = (html, pl) => html.replace(/ data-hat-action="([a-z0-9_]+)"/g, (match, id) => NM_SHORT_LABELS[id] ? `${match} data-nm-short="${_esc(NM_SHORT_LABELS[id][pl ? 'pl' : 'en'])}"` : match);
 
+// HA_PANEL_TOOLBAR_START
+// HA Tools panel toolbar 1.0.0: self-contained, no dependencies; copy as is.
+// A sidebar panel registered with panel_custom (embed_iframe: false) receives
+// hass, narrow and panel from Home Assistant but no header of its own. On a
+// phone (narrow) or with the sidebar hidden, Home Assistant's own panels show
+// a toolbar with ha-menu-button and the title; this adds the same toolbar and
+// leaves the wide layout untouched. Usage in the panel element:
+//   this._toolbar = createPanelToolbar();
+//   set panel(v) / set narrow(v) / set hass(v): store the value, then sync;
+//   after every render that replaces the shadow root's content: sync again.
+//   sync: this._toolbar.sync(this.shadowRoot, { hass, narrow, panel, title })
+// Cards (no panel property) never get a toolbar.
+const createPanelToolbar = () => {
+  const CSS = '.hat-panel-toolbar{display:flex;align-items:center;box-sizing:border-box;' +
+    'height:calc(var(--header-height,56px) + var(--safe-area-inset-top,0px));padding:var(--safe-area-inset-top,0px) 12px 0;' +
+    'position:sticky;top:0;z-index:4;font-size:20px;font-weight:400;' +
+    'background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));' +
+    'border-bottom:var(--app-header-border-bottom,none)}' +
+    '.hat-panel-toolbar .hat-panel-title{margin-inline-start:24px;flex:1;min-width:0;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+  let bar = null, menu = null, heading = null;
+  return {
+    sync(root, { hass, narrow, panel, title } = {}) {
+      const wanted = !!root && !!panel && !!hass && (narrow === true || hass.dockedSidebar === 'always_hidden');
+      if (!wanted) { if (bar?.parentNode) bar.remove(); return false; }
+      if (!bar) {
+        const doc = root.ownerDocument || document;
+        bar = doc.createElement('div');
+        bar.className = 'hat-panel-toolbar';
+        const style = doc.createElement('style');
+        style.textContent = CSS;
+        menu = doc.createElement('ha-menu-button');
+        heading = doc.createElement('div');
+        heading.className = 'hat-panel-title';
+        bar.append(style, menu, heading);
+      }
+      menu.hass = hass;
+      menu.narrow = narrow === true;
+      const text = String(title || panel.title || '');
+      if (heading.textContent !== text) heading.textContent = text;
+      if (root.firstChild !== bar) root.prepend(bar);
+      return true;
+    },
+  };
+};
+// HA_PANEL_TOOLBAR_END
+
 class HaNetworkMap extends HTMLElement {
   constructor() {
     super();
@@ -1807,6 +1853,18 @@ class HaNetworkMap extends HTMLElement {
     return (this._refreshIntervalSeconds || 5) * 1000;
   }
 
+  // Sidebar panel: Home Assistant sets panel and narrow (cards get neither).
+  set panel(panel) { this._panel = panel || null; this._syncPanelToolbar(); }
+  get panel() { return this._panel || null; }
+  set narrow(narrow) { this._narrow = narrow === true; this._syncPanelToolbar(); }
+  get narrow() { return this._narrow === true; }
+
+  _syncPanelToolbar() {
+    if (!this._panel && !this._panelToolbar) return;
+    if (!this._panelToolbar) this._panelToolbar = createPanelToolbar();
+    this._panelToolbar.sync(this.shadowRoot, { hass: this._hass, narrow: this._narrow, panel: this._panel, title: this._panel?.title || this._title });
+  }
+
   set hass(hass) {
     if (this._fullDialog?.isConnected) this._fullDialog.hass = hass; else this._fullDialog = null;
     if (this._isSmall()) {
@@ -1824,6 +1882,7 @@ class HaNetworkMap extends HTMLElement {
     const session = this._readSession(hass);
     const sessionChanged = this._dataSession && !this._sameReadSession(this._dataSession, session);
     this._hass = hass;
+    this._syncPanelToolbar();
     this._bindComparisonConnection();
     this._comparisonLastContext = this._comparisonContext();
     if (!this._sameComparisonContext(previousComparisonContext, this._comparisonContext())) {
@@ -2818,6 +2877,7 @@ class HaNetworkMap extends HTMLElement {
     if (!patched) {
       scroll = _nmScrollSnapshot(this.shadowRoot);
       this.shadowRoot.innerHTML = html + support;
+      this._syncPanelToolbar();
     }
     this._lastHtml = html + support;
     this._renderedShell = shell;
