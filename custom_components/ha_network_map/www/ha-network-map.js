@@ -1,4 +1,4 @@
-/* HA Tools split — ha-network-map v5.4.1 (unreleased) — single-tool standalone repo */
+/* HA Tools split — ha-network-map v5.4.1 (2026-12-07) — single-tool standalone repo */
 (function() {
 'use strict';
 
@@ -2016,7 +2016,18 @@ class HaNetworkMap extends HTMLElement {
   _syncPanelToolbar() {
     if (!this._panel && !this._panelToolbar) return;
     if (!this._panelToolbar) this._panelToolbar = createPanelToolbar();
-    this._panelToolbar.sync(this.shadowRoot, { hass: this._hass, narrow: this._narrow, panel: this._panel, title: this._panel?.title || this._title });
+    const shown = this._panelToolbar.sync(this.shadowRoot, { hass: this._hass, narrow: this._narrow, panel: this._panel, title: this._panel?.title || this._title });
+    // The toolbar carries the title, so the card's own title text is left out.
+    if (this._panelToolbarShown !== shown) {
+      this._panelToolbarShown = shown;
+      if (this._segmentHtml && !this._isSmall()) this._doRender();
+    }
+  }
+
+  // Card layout 1.0.1 show_title: false (set by the full-card dialog, whose
+  // header carries the title) hides only the title text; Scan and status stay.
+  _showTitle() {
+    return LAYOUT.showTitle(this.config) && this._panelToolbarShown !== true;
   }
 
   set hass(hass) {
@@ -2944,7 +2955,7 @@ class HaNetworkMap extends HTMLElement {
     const segments = [
       // Without the administrator's Scan button the empty row is left out too.
       ['header', '<div class="card-header-wrapper" data-nm-seg="header">' +
-        '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
+        (this._showTitle() ? '<div class="card-header">📡 ' + _esc(this._title) + '</div>' : '') +
         (headerFooter ? '<div class="header-footer">' + headerFooter + '</div>' : '') +
         '</div>'],
       ['tabs', '<div class="tabs" data-nm-seg="tabs">' +

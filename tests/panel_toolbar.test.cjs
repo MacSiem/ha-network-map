@@ -126,3 +126,62 @@ test('the toolbar block is self-contained for reuse in other panels', () => {
     assert.equal(bar.sync(host, { hass, narrow: true, panel: null }), false, 'no panel, no toolbar');
   } finally { dom.window.close(); }
 });
+
+// Card layout 1.0.1 show_title: the full-card dialog sets show_title: false.
+function card(config, user = { id: 'qa-admin', is_admin: true }) {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  dom.window.eval(SOURCE);
+  const el = dom.window.document.createElement('ha-network-map');
+  el.setConfig(config);
+  dom.window.document.body.append(el);
+  el.hass = hassFor({ language: 'pl', user });
+  el._integrationDevices = [{ key: 'qa', name: 'QA device', ip: '192.0.2.1', entity_ids: [] }];
+  el._buildDeviceList();
+  el._lastHtml = ''; el._doRender();
+  return { dom, el, root: el.shadowRoot };
+}
+
+test('show_title: false hides only the title text; Scan, tabs and status stay', () => {
+  const { dom, root } = card({ title: 'Mapa sieci', variant: 'full', show_title: false });
+  try {
+    assert.equal(root.querySelector('.card-header'), null);
+    assert.equal(root.textContent.includes('Mapa sieci'), false);
+    assert.ok(root.querySelector('[data-nm-seg="header"] #rescanBtn'), 'Skanuj stays in the header');
+    assert.equal(root.querySelector('#rescanBtn').disabled, false);
+    assert.deepEqual(Array.from(root.querySelectorAll('.tabs button'), b => b.dataset.tab), ['devices', 'topology', 'comparison', 'bindings']);
+    assert.ok(root.querySelector('#scanActionResult'));
+  } finally { dom.window.close(); }
+});
+
+test('without show_title, or with show_title: true, the card keeps its title', () => {
+  for (const config of [{ title: 'Mapa sieci' }, { title: 'Mapa sieci', show_title: true }]) {
+    const { dom, root } = card(config);
+    try {
+      assert.equal(root.querySelector('.card-header').textContent, '📡 Mapa sieci');
+      assert.ok(root.querySelector('#rescanBtn'));
+    } finally { dom.window.close(); }
+  }
+});
+
+test('a household member in the dialog sees neither the title nor Scan, and keeps the tabs', () => {
+  const { dom, root } = card({ title: 'Mapa sieci', variant: 'full', show_title: false }, { id: 'qa-household', is_admin: false });
+  try {
+    assert.equal(root.querySelector('.card-header'), null);
+    assert.equal(root.querySelector('#rescanBtn'), null);
+    assert.deepEqual(Array.from(root.querySelectorAll('.tabs button'), b => b.dataset.tab), ['devices', 'topology', 'bindings']);
+  } finally { dom.window.close(); }
+});
+
+test('the narrow panel shows its title once, in the toolbar; the wide panel keeps the card title', () => {
+  const { dom, el, root } = panelElement(true);
+  try {
+    assert.equal(root.querySelector('.hat-panel-title').textContent, 'Network Map');
+    assert.equal(root.querySelector('.card-header'), null, 'no second title under the toolbar');
+    assert.ok(root.querySelector('#rescanBtn'), 'Skanuj stays');
+    el.narrow = false;
+    assert.equal(toolbar(root), null);
+    assert.equal(root.querySelector('.card-header').textContent, '📡 Network Map');
+    el.narrow = true;
+    assert.equal(root.querySelector('.card-header'), null);
+  } finally { dom.window.close(); }
+});
