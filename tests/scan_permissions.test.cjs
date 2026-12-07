@@ -29,6 +29,7 @@ for (const [language, message] of [
       assert.equal(card.shadowRoot.querySelector('#rescanBtn'), null);
       assert.equal(card.shadowRoot.querySelector('#tab-comparison'), null);
       assert.equal(card.shadowRoot.querySelector('button[disabled]'), null);
+      assert.equal(card.shadowRoot.querySelector('.header-footer'), null, 'no empty row where Scan was');
       assert.equal(card.shadowRoot.textContent.includes(message), false);
       assert.ok(card.shadowRoot.textContent.includes('QA device'));
     } finally { dom.window.close(); }

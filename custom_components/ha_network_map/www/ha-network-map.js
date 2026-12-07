@@ -2785,13 +2785,13 @@ class HaNetworkMap extends HTMLElement {
     }
     const visibleTabs = this._layout?.tabs || NM_TABS;
     const tabButton = (id, label) => visibleTabs.includes(id) && (id !== 'comparison' || admin) ? '<button class="tab-btn ' + (tab === id ? 'active' : '') + '" id="tab-' + id + '" data-tab="' + id + '">' + label + '</button>' : '';
+    const headerFooter = (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
+      (admin ? '<button class="rb" id="rescanBtn"' + (this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' : '');
     const segments = [
+      // Without the administrator's Scan button the empty row is left out too.
       ['header', '<div class="card-header-wrapper" data-nm-seg="header">' +
         '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
-        '<div class="header-footer">' +
-        (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
-        (admin ? '<button class="rb" id="rescanBtn"' + (this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' : '') +
-        '</div>' +
+        (headerFooter ? '<div class="header-footer">' + headerFooter + '</div>' : '') +
         '</div>'],
       ['tabs', '<div class="tabs" data-nm-seg="tabs">' +
         tabButton('devices', this._t('devicesTab')) +
