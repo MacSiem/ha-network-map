@@ -122,7 +122,8 @@ test('group and active-role changes erase private comparison immediately',async(
  for(const change of ['group','inactive']){
   const f=fixture();try{f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
    assert.ok(f.card._comparison.data);if(change==='group')f.hass.user.group_ids=['changed'];else f.hass.user.is_active=false;
-   f.card.hass=f.hass;assert.equal(f.card._comparison.data,null,change);assert.doesNotMatch(f.card.shadowRoot.querySelector('#comparison').textContent,/192\.0\.2/);
+   f.card.hass=f.hass;assert.equal(f.card._comparison.data,null,change);assert.doesNotMatch(f.card.shadowRoot.querySelector('#comparison')?.textContent||'',/192\.0\.2/);
+   if(change==='inactive')assert.equal(f.card.shadowRoot.querySelector('#tab-comparison'),null,'an inactive user has no comparison view');
    if(change==='inactive'){const count=f.calls.length;await f.card._loadComparison();assert.equal(f.calls.length,count);}
   }finally{f.close();}
  }

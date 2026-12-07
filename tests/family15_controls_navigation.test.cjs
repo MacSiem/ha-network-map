@@ -6,8 +6,9 @@ const { JSDOM } = require('jsdom');
 // ResizeObserver delivery is simulated only to specify threshold/lifecycle behavior.
 // No layout API is mocked: real hitboxes, wrapping, zoom and native select geometry
 // remain a separate Chrome acceptance check.
-const tabs = ['devices', 'topology', 'comparison', 'bindings'];
-async function setup(language = 'en', observerAvailable = true) {
+// Saved scan comparison is administrator-only and left out for this viewer (5.4.1).
+const tabs = ['devices', 'topology', 'bindings'];
+async function setup(language = 'en', observerAvailable = true, admin = false) {
   const dom = new JSDOM('', { runScripts: 'dangerously', pretendToBeVisual: true, url: 'http://localhost/' });
   const observers = [], requests = [];
   if (observerAvailable) dom.window.ResizeObserver = class {
@@ -20,7 +21,7 @@ async function setup(language = 'en', observerAvailable = true) {
   const card = dom.window.document.createElement('ha-network-map');
   card.setConfig({ show_support: false });
   dom.window.document.body.append(card);
-  const hass = { language, user: { id: 'family-viewer', is_admin: false }, connection: { connected: true }, states: { 'device_tracker.family': { state: 'home', attributes: { friendly_name: 'Family tracker' } } },
+  const hass = { language, user: { id: admin ? 'family-admin' : 'family-viewer', is_admin: admin }, connection: { connected: true }, states: { 'device_tracker.family': { state: 'home', attributes: { friendly_name: 'Family tracker' } } },
     callWS: async message => { requests.push(message); return []; } };
   card._hass = hass; card._lang = language; card._integrationDevices = [{ key: 'family-device', device_id: 'family-device', name: 'Family router', ip: '192.0.2.1', entity_ids: ['device_tracker.family'], reachable: true }]; card._buildDeviceList(); card._doRender();
   const root = card.shadowRoot;
@@ -57,6 +58,24 @@ for (const language of ['en', 'pl']) test(`all existing tabs share their origina
       assert.equal(f.root.querySelector('.tabs button.active').dataset.tab, tab);
     }
     assert.equal(f.requests.length, before, 'Viewer navigation adds no scan, history read or write');
+  } finally { f.dom.window.close(); }
+});
+
+test('an administrator keeps the comparison view in the tabs and the narrow picker', async () => {
+  const f = await setup('en', true, true);
+  try {
+    assert.deepEqual(Array.from(f.root.querySelectorAll('.tabs button'), button => button.dataset.tab), ['devices', 'topology', 'comparison', 'bindings']);
+    assert.deepEqual(Array.from(f.picker().options, option => option.value), ['devices', 'topology', 'comparison', 'bindings']);
+  } finally { f.dom.window.close(); }
+});
+
+test('a viewer whose card opens on comparison sees the device list instead', async () => {
+  const f = await setup();
+  try {
+    f.card.activeTab = 'comparison'; f.render();
+    assert.equal(f.root.querySelector('.tabs button.active').dataset.tab, 'devices');
+    assert.equal(f.root.querySelector('#comparison'), null);
+    assert.ok(f.root.textContent.includes('Family router'));
   } finally { f.dom.window.close(); }
 });
 
@@ -176,7 +195,7 @@ test('optional support dismiss stays named and removes only its own footer', asy
     assert.ok(f.root.querySelector('.donate-section[data-source="own-card"] a[href]'));
     dismiss.click();
     assert.equal(f.root.querySelector('.donate-section[data-source="own-card"]'), null);
-    assert.deepEqual(Array.from(f.picker().options, option => option.value), tabs);
+    assert.deepEqual(Array.from(f.picker().options, option => option.value), ['devices', 'topology', 'comparison', 'bindings']);
     f.card._hass = f.hass; f.render();
     assert.equal(f.root.querySelector('.donate-section[data-source="own-card"]'), null);
   } finally { f.dom.window.close(); }

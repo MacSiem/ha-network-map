@@ -2712,8 +2712,12 @@ class HaNetworkMap extends HTMLElement {
     // a background refresh replaces only the segments whose markup changed.
     const ui = createUiV3({language:this._lang});
     let content;
+    // Administrator-only controls and views are left out for other users, not
+    // shown disabled. Saved scan comparison is administrator-only.
+    const admin = this._canScan();
+    const tab = this.activeTab === 'comparison' && !admin ? 'devices' : this.activeTab;
     // A scan overlays the current content instead of replacing it.
-    switch (this.activeTab) {
+    switch (tab) {
       case 'devices': content = this._deviceSegments(); break;
       case 'topology': content = [['tab-topology', '<div data-nm-seg="tab-topology">' + this._renderTopologyTab() + '</div>']]; break;
       case 'bindings': content = [['tab-bindings', '<div data-nm-seg="tab-bindings">' + this._renderBindingsTab() + '</div>']]; break;
@@ -2721,13 +2725,13 @@ class HaNetworkMap extends HTMLElement {
       default: content = [];
     }
     const visibleTabs = this._layout?.tabs || NM_TABS;
-    const tabButton = (id, label) => visibleTabs.includes(id) ? '<button class="tab-btn ' + (this.activeTab === id ? 'active' : '') + '" id="tab-' + id + '" data-tab="' + id + '">' + label + '</button>' : '';
+    const tabButton = (id, label) => visibleTabs.includes(id) && (id !== 'comparison' || admin) ? '<button class="tab-btn ' + (tab === id ? 'active' : '') + '" id="tab-' + id + '" data-tab="' + id + '">' + label + '</button>' : '';
     const segments = [
       ['header', '<div class="card-header-wrapper" data-nm-seg="header">' +
         '<div class="card-header">📡 ' + _esc(this._title) + '</div>' +
         '<div class="header-footer">' +
         (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
-        '<button class="rb" id="rescanBtn"' + (!this._canScan() || this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' +
+        (admin ? '<button class="rb" id="rescanBtn"' + (this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' : '') +
         '</div>' +
         '</div>'],
       ['tabs', '<div class="tabs" data-nm-seg="tabs">' +
@@ -2739,7 +2743,6 @@ class HaNetworkMap extends HTMLElement {
     ];
     // show_header: false drops the title row (and its Rescan button); the tabs stay.
     if (this._layout?.show_header === false) segments.shift();
-    if (!this._canScan()) segments.push(['notice', '<div role="status" data-nm-seg="notice" style="margin:8px 12px;padding:10px 14px;font-size:13px;">' + _esc(this._t('scanAdminRequired')) + '</div>']);
     if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
     if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
     segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + this._scanActionHtml(ui) + '</div>']);
@@ -3201,7 +3204,7 @@ class HaNetworkMap extends HTMLElement {
     h += '<div style="margin-top:16px"><div style="display:flex;gap:8px">' +
       '<input type="text" class="si" id="subnetInput" aria-label="' + _esc(this._t('addSubnetLabel')) + '" placeholder="' + this._t('addSubnetLabel') + '" style="flex:1">' +
       '<button class="rb" id="addSubnetBtn">' + (this._lang === 'pl' ? 'Dodaj' : 'Add') + '</button>' +
-      '<button class="rb" id="rescanSubnetBtn"' + (!this._canScan() || this._scanInProgress ? ' disabled' : '') + '>🔄 ' + this._t('rescanAll') + '</button>' +
+      (this._canScan() ? '<button class="rb" id="rescanSubnetBtn"' + (this._scanInProgress ? ' disabled' : '') + '>🔄 ' + this._t('rescanAll') + '</button>' : '') +
       '</div></div>';
 
     return h + '</div>';

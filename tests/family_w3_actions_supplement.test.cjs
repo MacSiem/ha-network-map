@@ -7,7 +7,8 @@ const { JSDOM } = require('jsdom');
 // No getBoundingClientRect/CSS geometry mocks. Native layout/44px/zoom stays OPEN.
 const network = true;
 const entry = "custom_components/ha_network_map/www/ha-network-map.js";
-const tabs = ["devices", "topology", "comparison", "bindings"];
+// Saved scan comparison is administrator-only and left out for this viewer (5.4.1).
+const tabs = ["devices", "topology", "bindings"];
 async function setup(language = 'en', observerAvailable = true) {
   const dom = new JSDOM('', { runScripts: 'dangerously', pretendToBeVisual: true, url: 'http://localhost/' });
   const observers = [], requests = [];
@@ -101,8 +102,8 @@ test('narrow original actions really update the same stable category, binding an
     assert.equal(f.records().length, 2); assert.equal(f.card.selectedDevice, null);
     f.root.querySelector('#showHidden').labels[0].click();
     assert.equal(f.records().length, 3); assert.equal(f.requests.length, before);
-    assert.equal(f.root.querySelector('#rescanBtn').disabled, true);
+    assert.equal(f.root.querySelector('#rescanBtn'), null, 'Viewer has no scan control');
     f.hass.connection.connected = false; f.render();
-    assert.equal(f.root.querySelector('#rescanBtn').disabled, true);
+    assert.equal(f.root.querySelector('#rescanBtn'), null);
   } finally { f.dom.window.close(); }
 });

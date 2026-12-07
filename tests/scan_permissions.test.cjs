@@ -21,12 +21,15 @@ for (const [language, message] of [
   ['en', 'Only an administrator can start a network scan.'],
   ['pl', 'Tylko administrator może uruchomić skanowanie sieci.'],
 ]) {
-  test(`normal user sees existing devices and disabled scan with guidance in ${language}`, () => {
+  test(`normal user sees existing devices and no administrator controls in ${language}`, () => {
     const { dom, card } = fixture(false, language);
     try {
       card._doRender();
-      assert.equal(card.shadowRoot.querySelector('#rescanBtn').disabled, true);
-      assert.ok(card.shadowRoot.textContent.includes(message));
+      // 5.4.1: administrator-only actions are left out, not shown disabled.
+      assert.equal(card.shadowRoot.querySelector('#rescanBtn'), null);
+      assert.equal(card.shadowRoot.querySelector('#tab-comparison'), null);
+      assert.equal(card.shadowRoot.querySelector('button[disabled]'), null);
+      assert.equal(card.shadowRoot.textContent.includes(message), false);
       assert.ok(card.shadowRoot.textContent.includes('QA device'));
     } finally { dom.window.close(); }
   });
@@ -57,12 +60,13 @@ test('administrator retains enabled scan and exactly one server scan request', a
   } finally { dom.window.close(); }
 });
 
-test('scan stays disabled before user permissions are known', () => {
+test('scan stays hidden before user permissions are known', () => {
   const { dom, card } = fixture(undefined);
   try {
     delete card._hass.user;
     card._doRender();
-    assert.equal(card.shadowRoot.querySelector('#rescanBtn').disabled, true);
+    assert.equal(card.shadowRoot.querySelector('#rescanBtn'), null);
+    assert.equal(card.shadowRoot.querySelector('#tab-comparison'), null);
   } finally { dom.window.close(); }
 });
 

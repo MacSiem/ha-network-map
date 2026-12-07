@@ -7,7 +7,8 @@ const { JSDOM } = require('jsdom');
 // No getBoundingClientRect/CSS geometry mocks. Native layout/44px/zoom stays OPEN.
 const network = true;
 const entry = "custom_components/ha_network_map/www/ha-network-map.js";
-const tabs = ["devices", "topology", "comparison", "bindings"];
+// Saved scan comparison is administrator-only and left out for this viewer (5.4.1).
+const tabs = ["devices", "topology", "bindings"];
 async function setup(language = 'en', observerAvailable = true) {
   const dom = new JSDOM('', { runScripts: 'dangerously', pretendToBeVisual: true, url: 'http://localhost/' });
   const observers = [], requests = [];
@@ -124,7 +125,7 @@ test('original sorting, filtering and pagination stay usable from narrow records
   } finally { f.dom.window.close(); }
 });
 
-test('all four navigation options remain and records observer detaches on navigation/removal', async () => {
+test('all viewer navigation options remain and records observer detaches on navigation/removal', async () => {
   const f = await setup();
   try {
     f.resize(390); const old = f.observer(), before = f.requests.length;
@@ -158,7 +159,7 @@ test('record action uses original details, more-info, category/hide/bind handler
     f.resize(390); let record = f.records()[0]; record.open = true;
     const action = record.querySelector('.device-detail-button'); assert.ok(action); action.focus(); action.click();
     assert.equal(f.card.selectedDevice.device_id, 'device-0'); assert.equal(f.root.activeElement.id, 'cD');
-    assert.equal(f.root.querySelector('#rescanBtn').disabled, true, 'Viewer scan guard remains in force');
+    assert.equal(f.root.querySelector('#rescanBtn'), null, 'Viewer has no scan control');
     assert.ok(f.root.querySelector('#deviceCategory')); assert.ok(f.root.querySelector('#hideDevice')); assert.ok(f.root.querySelector('#bindBtn'));
     assert.equal(f.root.querySelector('#dD a').getAttribute('href'), '/config/devices/device/device-0');
     let entity = null; f.card.addEventListener('hass-more-info', event => { entity = event.detail.entityId; });

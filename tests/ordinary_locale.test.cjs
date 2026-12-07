@@ -67,14 +67,14 @@ test('ordinary locale update is immediate during render throttle without API rea
   } finally { dom.window.close(); }
 });
 
-test('role loss while editing disables scan immediately, retaining the draft, with no scan request', async () => {
+test('role loss while editing hides scan immediately, retaining the draft, with no scan request', async () => {
   const { dom, card, hass, commands } = fixture();
   try {
     draft(card, 'sI', 'QA locale');
     hass.user.is_admin = false;
     card.hass = hass;
-    assert.equal(card.shadowRoot.getElementById('rescanBtn').disabled, true);
-    assert.ok(card.shadowRoot.textContent.includes(card._t('scanAdminRequired')));
+    assert.equal(card.shadowRoot.getElementById('rescanBtn'), null);
+    assert.equal(card.shadowRoot.getElementById('tab-comparison'), null);
     checkDraft(card, 'sI', 'QA locale');
     await card._scanAllSubnets();
     assert.equal(commands.length, 0);
@@ -87,8 +87,10 @@ test('role changes during throttle synchronize the scan button while retaining t
     card.activeTab = 'topology'; card._doRender();
     for (const user of [undefined, { id: 'qa-household', is_admin: false }, hass.user]) {
       card.hass = { ...hass, user };
-      for (const id of ['rescanBtn']) {
-        assert.equal(card.shadowRoot.getElementById(id).disabled, user?.is_admin !== true);
+      for (const id of ['rescanBtn', 'tab-comparison']) {
+        const control = card.shadowRoot.getElementById(id);
+        assert.equal(control !== null, user?.is_admin === true, id);
+        if (control) assert.equal(control.disabled, false);
       }
       assert.equal(card.activeTab, 'topology');
     }
@@ -115,8 +117,9 @@ test('ordinary locale changes remain independent across two cards', () => {
   try {
     draft(first.card, 'sI', 'QA locale');
     second.card.hass = { ...second.hass, language: 'pl', user: { id: 'qa-household', is_admin: false } };
-    assert.equal(second.card.shadowRoot.getElementById('rescanBtn').textContent.trim(), '🔄 Skanuj');
-    assert.equal(second.card.shadowRoot.getElementById('rescanBtn').disabled, true);
+    assert.equal(second.card.shadowRoot.getElementById('tab-devices').textContent.trim(), 'Urządzenia');
+    assert.equal(second.card.shadowRoot.getElementById('rescanBtn'), null);
+    assert.equal(first.card.shadowRoot.getElementById('rescanBtn').disabled, false);
     assert.equal(first.card.shadowRoot.getElementById('sI').placeholder, 'Search devices...');
     checkDraft(first.card, 'sI', 'QA locale');
     assert.equal(first.commands.length + second.commands.length, 0);
