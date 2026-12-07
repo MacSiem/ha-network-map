@@ -721,3 +721,56 @@ class DeviceListIpOrderTests(unittest.TestCase):
             [row["ip"] for row in listed],
             ["10.0.0.2", "192.168.1.9", "192.168.1.10", "192.168.1.100", "fe80::1", None],
         )
+
+
+class RestoreLastScanTests(unittest.TestCase):
+    """5.4.1: after a restart the last saved scan comes back without a probe."""
+
+    def _snapshot(self):
+        from _ha_network_map_test_pkg.scan_history import build_snapshot
+        rows = [
+            {"device_id": "dev-a", "mac": None, "name": "A", "ip": "192.168.1.2", "reachable": True, "open_ports": [80]},
+            {"device_id": None, "mac": "02:00:00:00:00:03", "name": "B", "ip": "192.168.1.3", "reachable": False, "open_ports": []},
+            {"device_id": "dev-c", "mac": None, "name": "C", "ip": "192.168.1.4", "reachable": True, "open_ports": []},
+        ]
+        return build_snapshot(rows, started=1796000000, finished=1796000005, ports=(80,), timeout=.7,
+                              max_concurrent=16, include_public_ips=False, discovered=3, eligible=3,
+                              skipped={}, reasons=[])
+
+    def _scanner(self, saved):
+        history = types.SimpleNamespace(event_baseline=lambda: None, last_scan=lambda: saved)
+        net = scanner.NetworkScanner(types.SimpleNamespace(data={}), history=history)
+        live = [
+            Device(key="a", name="A", device_id="dev-a", ip="192.168.1.2"),
+            Device(key="b", name="B", mac="02:00:00:00:00:03", ip="192.168.1.3"),
+            Device(key="c", name="C", device_id="dev-c", ip="192.168.1.40"),  # address changed since
+            Device(key="d", name="D", device_id="dev-d", ip="192.168.1.5"),   # not in the saved scan
+        ]
+
+        def _merge() -> None:
+            for device in live:
+                net._devices[device.key] = Device(**{k: getattr(device, k) for k in ("key", "name", "device_id", "ip", "mac")})
+
+        net._merge_registry_sources = _merge
+        net._merge_entity_sources = lambda: None
+        net._merge_optional_discovery_sources = lambda: None
+        return net
+
+    def test_saved_scan_restores_time_reachability_and_observations(self) -> None:
+        saved = {"snapshot": self._snapshot(), "baseline": None, "new_devices": 0, "coverage": "full"}
+        net = self._scanner(saved)
+        self.assertEqual(net.last_scan_finished_at, 1796000005)
+        rows = {row["key"]: row for row in asyncio.run(net.list_devices())}
+        self.assertEqual({key: row["reachable"] for key, row in rows.items()}, {"a": True, "b": False, "c": None, "d": None})
+        self.assertEqual(rows["a"]["open_ports"], [80])
+        status = net.get_status()
+        self.assertEqual((status["device_count"], status["reachable"], status["unreachable"]), (4, 1, 1))
+        self.assertEqual(status["last_scan_started_at"], 1796000000)
+        self.assertEqual(net.observations(), {"new_devices": 0, "unidentified_devices": 0, "coverage": "full"})
+
+    def test_without_a_saved_scan_nothing_is_invented(self) -> None:
+        net = self._scanner({"snapshot": None, "baseline": None, "new_devices": None, "coverage": None})
+        self.assertIsNone(net.last_scan_finished_at)
+        rows = asyncio.run(net.list_devices())
+        self.assertTrue(all(row["reachable"] is None for row in rows))
+        self.assertEqual(net.observations(), {"new_devices": None, "unidentified_devices": None, "coverage": None})

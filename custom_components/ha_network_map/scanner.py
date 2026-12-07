@@ -40,7 +40,7 @@ from .const import (
     EVENT_NEW_DEVICE,
 )
 
-from .scan_history import advance_new_device_baseline, build_snapshot
+from .scan_history import _identity, _utc, advance_new_device_baseline, build_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -171,6 +171,9 @@ def _registry_devices(reg: Any) -> Iterable[Any]:
 class NetworkScanner:
     """Read HA's view of the network; optionally probe TCP reachability."""
 
+    # Replaced as a whole, never changed in place.
+    _restored_reachability: dict[str, tuple[str, bool, list[int]]] = {}
+
     def __init__(self, hass: HomeAssistant, *, history=None, hidden=None) -> None:
         self.hass = hass
         self._history = history
@@ -193,6 +196,49 @@ class NetworkScanner:
         self._last_coverage: str | None = None
         baseline = history.event_baseline() if history and hasattr(history, "event_baseline") else None
         self._event_baseline = baseline
+        # Reachability measured by the last saved scan, by stable identity, until
+        # this run completes a scan of its own (see _restore_last_scan).
+        self._restored_reachability = {}
+        if history is not None and hasattr(history, "last_scan"):
+            self._restore_last_scan(history.last_scan())
+
+    def _restore_last_scan(self, saved: dict[str, Any] | None) -> None:
+        """Show the last saved scan after a restart, without probing anything.
+
+        The counts, the last successful scan time, device reachability and the
+        new-device observations come back exactly as the last completed scan
+        left them. Device counts still follow the current device list and the
+        hidden devices, as they do after a live scan. A scan in this run
+        replaces all of it.
+        """
+        snapshot = (saved or {}).get("snapshot")
+        if not snapshot:
+            return
+        try:
+            started = _utc(snapshot["started_at"]).timestamp()
+            finished = _utc(snapshot["finished_at"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            return
+        self._last_scan_started_at = started
+        self._last_scan_finished_at = finished
+        self._restored_reachability = {
+            row["stable_id"]: (row["ip"], row["reachable"], list(row["open_ports"]))
+            for row in snapshot.get("records", [])
+            if row.get("stable_id")
+        }
+        unidentified = snapshot.get("unknown_identity_count")
+        self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
+        self._new_devices = saved.get("new_devices")
+        self._last_coverage = saved.get("coverage")
+        if saved.get("baseline") is not None:
+            self._event_baseline = saved["baseline"]
+
+    async def async_refresh_device_list(self) -> None:
+        """Re-read the device list (no network probe) and refresh the entities."""
+        if self._closed:
+            return
+        await self.list_devices()
+        self._notify_listeners()
 
     # ---------------------------------------------------------- public API
 
@@ -219,6 +265,10 @@ class NetworkScanner:
             if old and old.ip == device.ip:
                 device.reachable = old.reachable
                 device.open_ports = old.open_ports.copy()
+            elif self._restored_reachability:
+                saved = self._restored_reachability.get(_identity(device.to_dict()) or "")
+                if saved and saved[0] == device.ip:
+                    device.reachable, device.open_ports = saved[1], saved[2].copy()
         rows = []
         for d in self._devices.values():
             if not _is_listed(d, include_non_network):
@@ -372,6 +422,8 @@ class NetworkScanner:
                 raise
 
             self._last_scan_finished_at = time.time()
+            # This run's own result replaces the one restored from storage.
+            self._restored_reachability = {}
             snapshot = build_snapshot(
                 [frozen[key] for key, _ in targets],
                 started=self._last_scan_started_at, finished=self._last_scan_finished_at,

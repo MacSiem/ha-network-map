@@ -179,6 +179,21 @@ class ScanHistory:
             baseline, _, _ = advance_new_device_baseline(baseline, snapshot)
         return baseline
 
+    def last_scan(self):
+        """The latest saved scan and what it proved, for a restart. No Store call.
+
+        Replays the retained scans oldest first with the live rule, so the
+        new-device baseline and the last scan's observations match what the
+        entities showed before Home Assistant stopped. Not exposed through
+        WebSocket; ``snapshot`` is None when no completed scan is retained.
+        """
+        rows = self._retained()
+        baseline, new_devices, coverage = None, None, None
+        for snapshot in reversed(rows):
+            baseline, new_devices, coverage = advance_new_device_baseline(baseline, snapshot)
+        return {"snapshot": rows[0] if rows else None, "baseline": baseline,
+                "new_devices": new_devices, "coverage": coverage}
+
     def comparison(self,before_id=None,after_id=None):
         rows = self._retained()
         after = next((s for s in rows if s["id"] == after_id),None) if after_id else (rows[0] if rows else None)

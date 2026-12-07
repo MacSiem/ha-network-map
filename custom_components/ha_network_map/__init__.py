@@ -15,6 +15,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.start import async_at_started
 
 from .const import (
     CONF_REFRESH_INTERVAL,
@@ -81,7 +82,17 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     await hidden.async_load()
     bucket[DATA_HIDDEN] = hidden
     bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
-    bucket[DATA_SCANNER] = NetworkScanner(hass, history=history, hidden=hidden)
+    scanner = NetworkScanner(hass, history=history, hidden=hidden)
+    bucket[DATA_SCANNER] = scanner
+    if scanner.last_scan_finished_at is not None:
+        # Counters come back from the saved scan: read the device list now
+        # (no probe), and again once every integration has started.
+        await scanner.async_refresh_device_list()
+        if not hass.is_running:
+            async def _refresh_after_start(_hass: HomeAssistant) -> None:
+                await scanner.async_refresh_device_list()
+
+            entry.async_on_unload(async_at_started(hass, _refresh_after_start))
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     if not bucket.get(DATA_WS_REGISTERED):
