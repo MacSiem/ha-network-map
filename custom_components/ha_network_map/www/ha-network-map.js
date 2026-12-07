@@ -1645,6 +1645,44 @@ function nmSince(timestamp, language, now = Date.now()) {
     return format.format(0, 'minute');
   } catch (_) { return ''; }
 }
+// Dates and times follow the Home Assistant profile like HA's own frontend:
+// its language, the 12/24-hour setting (12, 24, language default or system)
+// and the local or server time zone. A moment that is not today also shows the
+// date. `options.timeZone` forces a zone (UTC evidence), `options.seconds` adds
+// seconds and milliseconds, `options.withDate` always shows the date.
+function nmTimeProfile(hass) {
+  const locale = hass?.locale || {};
+  const nav = typeof navigator !== 'undefined' ? navigator.language : '';
+  let language = String(locale.language || hass?.language || nav || 'en');
+  try { new Intl.DateTimeFormat(language); } catch (_) { language = 'en'; }
+  let hour12;
+  if (locale.time_format === '12') hour12 = true;
+  else if (locale.time_format === '24') hour12 = false;
+  else {
+    const probe = locale.time_format === 'system' ? undefined : language;
+    try { hour12 = new Intl.DateTimeFormat(probe, { hour: 'numeric' }).resolvedOptions().hour12 === true; } catch (_) { hour12 = false; }
+  }
+  const timeZone = locale.time_zone === 'server' && hass?.config?.time_zone ? String(hass.config.time_zone) : undefined;
+  return { language, hour12, timeZone };
+}
+function nmFormatWhen(value, hass, options = {}, now = Date.now()) {
+  const date = new Date(typeof value === 'string' ? Date.parse(value) : value);
+  if (!Number.isFinite(date.getTime())) return '';
+  const profile = nmTimeProfile(hass);
+  const timeZone = options.timeZone || profile.timeZone;
+  const format = (fields, at) => {
+    try { return new Intl.DateTimeFormat(profile.language, { ...fields, timeZone }).format(at); }
+    catch (_) { return new Intl.DateTimeFormat(profile.language, fields).format(at); }
+  };
+  const time = {
+    hour: profile.hour12 ? 'numeric' : '2-digit', minute: '2-digit',
+    hourCycle: profile.hour12 ? 'h12' : 'h23',
+    ...(options.seconds ? { second: '2-digit', fractionalSecondDigits: 3 } : {})
+  };
+  const day = { year: 'numeric', month: '2-digit', day: '2-digit' };
+  if (!options.withDate && format(day, date) === format(day, new Date(now))) return format(time, date);
+  return format({ year: 'numeric', month: 'short', day: 'numeric', ...time }, date);
+}
 // One summary for the button, tile and compact sizes, read only from the
 // integration's own entities (every user, no administrator WebSocket calls).
 // `local` carries this card's own scan request state.
@@ -2729,11 +2767,7 @@ class HaNetworkMap extends HTMLElement {
   _comparisonDate(value) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return String(value || '—');
-    return new Intl.DateTimeFormat(this._lang === 'pl' ? 'pl-PL' : 'en-GB', {
-      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit',
-      minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
-      hourCycle: 'h23', timeZone: 'UTC'
-    }).format(date) + ' UTC';
+    return nmFormatWhen(date.getTime(), this._hass, { timeZone: 'UTC', seconds: true, withDate: true }) + ' UTC';
   }
 
   _comparisonMeta(snapshot, title) {
@@ -2936,7 +2970,7 @@ class HaNetworkMap extends HTMLElement {
     // Without an outcome from this browser, show the server's last completed
     // scan instead of "Not checked" (a scan may have run from elsewhere).
     if (action === 'not_checked' && this._serverScanAt) {
-      const when = new Intl.DateTimeFormat(this._lang === 'pl' ? 'pl-PL' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(this._serverScanAt));
+      const when = nmFormatWhen(this._serverScanAt, this._hass);
       return ui.statusHtml('success') + ' ' + _esc(this._t('lastSuccessfulScan') + ' ' + when);
     }
     return ui.statusHtml(action) + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '');
@@ -2961,7 +2995,7 @@ class HaNetworkMap extends HTMLElement {
     }
     const visibleTabs = this._layout?.tabs || NM_TABS;
     const tabButton = (id, label) => visibleTabs.includes(id) && (id !== 'comparison' || admin) ? '<button class="tab-btn ' + (tab === id ? 'active' : '') + '" id="tab-' + id + '" data-tab="' + id + '">' + label + '</button>' : '';
-    const headerFooter = (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + new Date(this._lastScanTime).toLocaleTimeString() + '</span>' : '') +
+    const headerFooter = (this._lastScanTime ? '<span style="font-size:11px;color:var(--bento-text-secondary);">' + this._t('scanned') + ' ' + _esc(nmFormatWhen(this._lastScanTime, this._hass)) + '</span>' : '') +
       (admin ? '<button class="rb" id="rescanBtn"' + (this._scanInProgress ? ' disabled' : '') + '>🔄 ' + (this._lang === 'pl' ? 'Skanuj' : 'Rescan') + '</button>' : '');
     const segments = [
       // Without the administrator's Scan button the empty row is left out too.
