@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.4.2 (2026-12-07)
+
+- Fixed: the last scan time above the device list ("Last scan:") used the browser's clock format, for example a 12-hour time in a Polish interface, and had no date. Scan times now follow your Home Assistant profile: its language, the 12 or 24-hour setting and the local or server time zone. A scan from an earlier day also shows its date. The last successful scan line and the dates in the scan comparison follow the same setting.
+- Changed: hiding devices is now only for administrators. Users who are not administrators no longer see **Show hidden**, **Hide device** or the note about hiding, and see the devices an administrator left visible. Devices such a user had hidden earlier only in their own browser appear again. Administrators see no change.
+- When the window that opens from a small card closes after the card has redrawn (for example on a new measurement), keyboard focus goes back to the card. Button and tile cards use the same shadow as Bubble Card's button when the theme sets one; themes without it keep no shadow.
+- Correction to the 5.4.1 notes: after a restart, **New device detected** comes back only once at least two scans are saved. With a single saved scan it stays unknown, as it was before the restart, because the first scan only sets the baseline. The device, online and offline counts and the last scan time come back after a single scan.
+
 ## 5.4.1 (2026-12-07)
 
 - Fixed: after a Home Assistant restart the device, online and offline counts and the last successful scan time could stay unknown, and dashboard summaries read "Not scanned yet", even though the last scan was saved. They now come back from the last saved scan right after the restart, without scanning, together with the online/offline status in the device list and the **New device detected** state. The next scan replaces them. Scans are kept for 30 days.
