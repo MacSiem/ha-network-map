@@ -8,6 +8,6 @@ __pycache__/
 .env.local
 .idea/
 .vscode/
-node_modules/
+node_modules
 _smoke_test.py
 deploy_v5.sh
