@@ -161,9 +161,10 @@ test('actual search draft and caret survive an ordinary repaint and container ch
     f.resize(240); f.render(); field = f.root.getElementById('sI');
     assert.equal(field.value, 'Family'); assert.equal(f.root.activeElement, field);
     assert.deepEqual([field.selectionStart, field.selectionEnd, field.selectionDirection], [1, 4, 'backward']);
-    const showHidden = f.root.getElementById('showHidden');
-    showHidden.labels[0].click();
-    assert.equal(f.card._showHidden, true, 'Clicking the native checkbox label uses its original change handler');
+    assert.equal(f.root.getElementById('showHidden'), null, 'Show hidden is administrator-only (5.4.2)');
+    const showOther = f.root.getElementById('showOther');
+    showOther.labels[0].click();
+    assert.equal(f.card._includeNonNetwork, true, 'Clicking the native checkbox label uses its original change handler');
   } finally { f.dom.window.close(); }
 });
 

@@ -193,7 +193,7 @@ test('narrow layout keeps prose wrapping between words and status pills on one l
   } finally { dom.window.close(); }
 });
 
-test('administrators hide devices in Home Assistant; others keep a browser-only choice', async () => {
+test('administrators hide devices in Home Assistant; other users get no hiding controls', async () => {
   const f = fixture({ admin: true });
   try {
     f.card.selectedDevice = f.card.devices[1]; f.card._doRender();
@@ -212,10 +212,11 @@ test('administrators hide devices in Home Assistant; others keep a browser-only 
   const viewer = fixture({ admin: false });
   try {
     viewer.card.selectedDevice = viewer.card.devices[2]; viewer.card._doRender();
-    assert.match(viewer.seg('detail').textContent, /only in this browser/);
-    viewer.root.querySelector('#hideDevice').click(); await flush();
+    // 5.4.2: hiding is an administrator choice; the viewer sees the shared view.
+    assert.equal(viewer.root.querySelector('#hideDevice'), null);
+    assert.equal(viewer.root.querySelector('#showHidden'), null);
+    assert.equal(viewer.root.querySelector('.hidden-hint'), null);
     assert.equal(viewer.calls.some(c => c.type === 'ha_network_map/set_device_hidden'), false);
-    assert.equal(viewer.card._devicePrefs['device:d2'].hidden, true);
     viewer.card._showHidden = true; await viewer.card._reloadFromApi();
     assert.equal(viewer.calls.filter(c => c.type === 'ha_network_map/list_devices').at(-1).include_hidden, undefined, 'Viewers never ask for hidden rows');
   } finally { viewer.close(); }

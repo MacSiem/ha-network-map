@@ -153,14 +153,15 @@ test('missing ResizeObserver retains complete original wide controls and data', 
   } finally { f.dom.window.close(); }
 });
 
-test('record action uses original details, more-info, category/hide/bind handlers and returns focus to the visible record', async () => {
+test('record action uses original details, more-info, category/bind handlers and returns focus to the visible record', async () => {
   const f = await setup();
   try {
     f.resize(390); let record = f.records()[0]; record.open = true;
     const action = record.querySelector('.device-detail-button'); assert.ok(action); action.focus(); action.click();
     assert.equal(f.card.selectedDevice.device_id, 'device-0'); assert.equal(f.root.activeElement.id, 'cD');
     assert.equal(f.root.querySelector('#rescanBtn'), null, 'Viewer has no scan control');
-    assert.ok(f.root.querySelector('#deviceCategory')); assert.ok(f.root.querySelector('#hideDevice')); assert.ok(f.root.querySelector('#bindBtn'));
+    assert.ok(f.root.querySelector('#deviceCategory')); assert.ok(f.root.querySelector('#bindBtn'));
+    assert.equal(f.root.querySelector('#hideDevice'), null, 'Hiding is administrator-only (5.4.2)');
     assert.equal(f.root.querySelector('#dD a').getAttribute('href'), '/config/devices/device/device-0');
     let entity = null; f.card.addEventListener('hass-more-info', event => { entity = event.detail.entityId; });
     f.root.querySelector('#openEntity').click(); assert.equal(entity, 'device_tracker.alpha');

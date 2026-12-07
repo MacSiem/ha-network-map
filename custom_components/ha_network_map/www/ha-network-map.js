@@ -1880,7 +1880,6 @@ class HaNetworkMap extends HTMLElement {
         category: 'Category', status: 'Status', lastSeen: 'Last Seen',
         showOtherDevices: 'Show devices without MAC/IP', hideDevice: 'Hide device', showDevice: 'Show device', showHidden: 'Show hidden',
         hiddenSharedHint: 'Hiding is saved in Home Assistant and applies to all users and to the device count sensors.',
-        hiddenLocalHint: 'Hiding applies only in this browser. An administrator can hide a device for everyone.',
         hiddenSaveFailed: 'The hidden device choice could not be saved. Try again.',
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
         entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
@@ -1918,7 +1917,6 @@ class HaNetworkMap extends HTMLElement {
         category: 'Kategoria', status: 'Stan', lastSeen: 'Ostatnio widoczne',
         showOtherDevices: 'Pokaż urządzenia bez MAC/IP', hideDevice: 'Ukryj urządzenie', showDevice: 'Pokaż urządzenie', showHidden: 'Pokaż ukryte',
         hiddenSharedHint: 'Ukrycie jest zapisane w Home Assistant i dotyczy wszystkich użytkowników oraz czujników liczby urządzeń.',
-        hiddenLocalHint: 'Ukrycie działa tylko w tej przeglądarce. Administrator może ukryć urządzenie dla wszystkich.',
         hiddenSaveFailed: 'Nie udało się zapisać ukrycia urządzenia. Spróbuj ponownie.',
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
         entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
@@ -2869,6 +2867,7 @@ class HaNetworkMap extends HTMLElement {
     this._migrateBindings();
     this.devices = [];
     const seen = new Set();
+    const admin = this._canScan();
     // The integration is the only discovery source. Mixing its rows with
     // browser-side trackers duplicated devices and admitted addressless rows.
     if (Array.isArray(this._integrationDevices)) {
@@ -2883,8 +2882,10 @@ class HaNetworkMap extends HTMLElement {
         const preference = this._devicePrefs[preferenceId] || {};
         // d.hidden arrives only when an administrator asked for hidden rows;
         // otherwise the integration has already left hidden devices out.
-        const hidden = d.hidden === true || preference.hidden === true;
-        if (hidden && !this._showHidden) continue;
+        // Hiding is an administrator choice (5.4.2): a household member sees
+        // the shared view, and older browser-only flags no longer apply.
+        const hidden = d.hidden === true || (admin && preference.hidden === true);
+        if (hidden && !(admin && this._showHidden)) continue;
         const category = ['Phone', 'Tablet', 'Computer', 'Router', 'Camera', 'Smart Home', 'Media', 'Other'].includes(preference.category) ? preference.category : this._cat(name, { manufacturer: d.manufacturer, model: d.model });
         this.devices.push({
           key: d.key, device_id: d.device_id || null, kind: d.kind || 'network', preferenceId,
@@ -3138,8 +3139,11 @@ class HaNetworkMap extends HTMLElement {
       '<div class="stat-mini sz"><div class="sv">' + bound + '</div><div class="sl">' + this._t('boundCount') + '</div></div>' +
       '</div>']);
 
+    // "Show hidden" reveals devices an administrator hid for everyone; only an
+    // administrator can read them, so it is left out for other users (5.4.2).
+    const showHidden = this._canScan() ? '<label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label>' : '';
     if (!this.devices.length) {
-      segments.push(['toolbar', '<div class="toolbar" data-nm-seg="toolbar"><label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label><label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>']);
+      segments.push(['toolbar', '<div class="toolbar" data-nm-seg="toolbar"><label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label>' + showHidden + '</div>']);
       segments.push(['empty', '<div class="es" data-nm-seg="empty">' + this._t('noDevicesFound') + '</div>']);
       return segments;
     }
@@ -3154,7 +3158,7 @@ class HaNetworkMap extends HTMLElement {
       '<select class="fs" id="addressFilter" aria-label="' + (this._lang === 'pl' ? 'Filtr adresów' : 'Address filter') + '">' + addressOptions + '</select>' +
       '<select class="fs" id="cF" aria-label="' + _esc(this._t('category')) + '"><option value="all">' + this._t('allCategories') + '</option>' + catOpts + '</select>' +
       '<label><input id="showOther" type="checkbox"' + (this._includeNonNetwork ? ' checked' : '') + '> ' + this._t('showOtherDevices') + '</label>' +
-      '<label><input id="showHidden" type="checkbox"' + (this._showHidden ? ' checked' : '') + '> ' + this._t('showHidden') + '</label></div>']);
+      showHidden + '</div>']);
 
     const ps = this._pageSize;
     const tp = Math.max(1, Math.ceil(this.filteredDevices.length / ps));
@@ -3214,11 +3218,15 @@ class HaNetworkMap extends HTMLElement {
     const categorySelect = '<label>' + this._t('category') + ' <select id="deviceCategory">' + categories.map(c => '<option value="' + _esc(c) + '"' + (d.category === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('') + '</select></label>';
     const links = (d.device_id ? '<a href="/config/devices/device/' + encodeURIComponent(d.device_id) + '">' + this._t('openDevice') + '</a> ' : '') +
       (d.entity_id ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.entity_id) + '">' + this._t('openEntity') + '</button>' : '');
+    // Hiding is saved in Home Assistant for all users, so only an administrator
+    // gets the button; other users see the shared view (5.4.2).
+    const admin = this._canScan();
     const hidden = d.hidden === true || !!this._devicePrefs[d.preferenceId]?.hidden;
+    const hideButton = admin ? '<button class="rb" id="hideDevice">' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> ' : '';
 
     return '<div class="dd" id="dD"><button class="dc" id="cD">✕ ' + this._t('close') + '</button><div style="clear:both"></div>' +
-      rh + '<div style="margin-top:12px">' + categorySelect + ' <button class="rb" id="hideDevice">' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> ' + links + ' ' + bindHtml + '</div>' +
-      '<p class="hidden-hint">' + _esc(this._t(this._canScan() ? 'hiddenSharedHint' : 'hiddenLocalHint')) + '</p></div>';
+      rh + '<div style="margin-top:12px">' + categorySelect + ' ' + hideButton + links + ' ' + bindHtml + '</div>' +
+      (admin ? '<p class="hidden-hint">' + _esc(this._t('hiddenSharedHint')) + '</p>' : '') + '</div>';
   }
 
   _renderTopologyTab() {
@@ -3627,11 +3635,11 @@ class HaNetworkMap extends HTMLElement {
       this._doRender();
     });
     const showHidden = this.shadowRoot.querySelector('#showHidden');
-    if (showHidden) _nmOn(showHidden, 'change', async e => {
+    if (showHidden && this._canScan()) _nmOn(showHidden, 'change', async e => {
       this._showHidden = e.target.checked;
       this._buildDeviceList();
       this._doRender();
-      if (this._canScan()) { await this._reloadFromApi(); this._doRender(); }
+      await this._reloadFromApi(); this._doRender();
     });
     const deviceCategory = this.shadowRoot.querySelector('#deviceCategory');
     if (deviceCategory && this.selectedDevice) _nmOn(deviceCategory, 'change', e => {
@@ -3643,37 +3651,33 @@ class HaNetworkMap extends HTMLElement {
       this._doRender();
     });
     const hideDevice = this.shadowRoot.querySelector('#hideDevice');
-    if (hideDevice && this.selectedDevice) _nmOn(hideDevice, 'click', async () => {
+    if (hideDevice && this.selectedDevice && this._canScan()) _nmOn(hideDevice, 'click', async () => {
       const device = this.selectedDevice;
       const id = device.preferenceId;
       const hide = !device.hidden;
-      if (this._canScan() && this._hass?.callWS) {
-        hideDevice.disabled = true;
-        try {
-          await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: hide });
-        } catch (err) {
-          this._hiddenError = true;
-          hideDevice.disabled = false;
-          this._doRender();
-          return;
-        }
-        this._hiddenError = false;
-        // The shared choice replaces any older browser-only flag for this device.
-        if (this._devicePrefs[id]?.hidden !== undefined) {
-          const { hidden: _legacy, ...rest } = this._devicePrefs[id];
-          this._devicePrefs[id] = rest;
-          this._saveDevicePrefs();
-        }
-        for (const row of this._integrationDevices || []) if (row && this._preferenceId(row) === id) row.hidden = hide;
-      } else {
-        // Non-administrators keep a personal, browser-only view choice.
-        this._devicePrefs[id] = { ...this._devicePrefs[id], hidden: hide };
+      // Only an administrator gets the button; this guards a stale click.
+      if (!this._canScan() || !this._hass?.callWS) return;
+      hideDevice.disabled = true;
+      try {
+        await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: hide });
+      } catch (err) {
+        this._hiddenError = true;
+        hideDevice.disabled = false;
+        this._doRender();
+        return;
+      }
+      this._hiddenError = false;
+      // The shared choice replaces any older browser-only flag for this device.
+      if (this._devicePrefs[id]?.hidden !== undefined) {
+        const { hidden: _legacy, ...rest } = this._devicePrefs[id];
+        this._devicePrefs[id] = rest;
         this._saveDevicePrefs();
       }
+      for (const row of this._integrationDevices || []) if (row && this._preferenceId(row) === id) row.hidden = hide;
       this.selectedDevice = null;
       this._buildDeviceList();
       this._doRender();
-      if (this._canScan()) { await this._reloadFromApi(); this._doRender(); }
+      await this._reloadFromApi(); this._doRender();
     });
 
     this.shadowRoot.querySelectorAll('th[data-s]').forEach(th => {

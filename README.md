@@ -65,9 +65,9 @@ the device out of the device list it sends to cards and out of the device,
 online and offline count sensors. Administrators can tick **Show hidden** to see
 and un-hide such devices; other users cannot request hidden devices. Hiding does
 not change scans: a hidden device is still probed by an explicit scan and still
-appears in the administrator-only saved scan comparison. Users who are not
-administrators can hide a device only in their own browser (`localStorage`).
-Hidden choices made in an administrator's browser by 5.3.0 or earlier move into
+appears in the administrator-only saved scan comparison. Hiding is an
+administrator choice: users who are not administrators see the shared view,
+without **Show hidden** or **Hide device**. Hidden choices made in an administrator's browser by 5.3.0 or earlier move into
 Home Assistant the first time that administrator opens the card. Category
 choices remain stored in the browser.
 
@@ -75,8 +75,8 @@ choices remain stored in the browser.
 Home Assistant i ukryte dla wszystkich użytkowników i przeglądarek: integracja
 pomija je na liście urządzeń i w czujnikach liczby urządzeń. Administrator widzi
 je po zaznaczeniu **Pokaż ukryte**. Ukrycie nie zmienia skanowania ani historii
-skanów. Użytkownik bez uprawnień administratora może ukryć urządzenie tylko w
-swojej przeglądarce.
+skanów. Ukrywanie jest decyzją administratora: użytkownik bez uprawnień
+administratora widzi wspólny widok, bez **Pokaż ukryte** i **Ukryj urządzenie**.
 
 ## Screenshots
 
@@ -424,9 +424,8 @@ action:
   `include_public_ips: true` also permits connections to public addresses;
   the destination then sees the HA host's network address. No application
   payload, credentials or telemetry are sent by the probe.
-- The card uses browser `localStorage` for intro dismissal, bindings,
-  categories and hidden devices of users who are not administrators. Devices
-  hidden by an administrator are stored in Home Assistant
+- The card uses browser `localStorage` for intro dismissal, bindings and
+  categories. Devices hidden by an administrator are stored in Home Assistant
   (`.storage/ha_network_map.hidden_devices`). Scan results are not persisted in
   the browser.
 - Entities, their attributes and the integration diagnostics carry counts,

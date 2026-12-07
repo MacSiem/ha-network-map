@@ -9,6 +9,8 @@ test('stable device ID keeps category and hidden choice when IP changes', () => 
   try {
     dom.window.eval(readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8'));
     const card = dom.window.document.createElement('ha-network-map');
+    // Hiding is an administrator choice (5.4.2); this administrator still has an older browser flag.
+    card._hass = { states: {}, user: { is_admin: true } };
     const device = { key: 'old-ip', device_id: 'stable-id', name: 'Router', ip: '192.0.2.1', entity_ids: ['device_tracker.router'] };
     card._integrationDevices = [device];
     card._devicePrefs = { 'device:stable-id': { category: 'Computer', hidden: true } };

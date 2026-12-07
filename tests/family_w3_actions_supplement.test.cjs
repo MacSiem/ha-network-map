@@ -84,7 +84,7 @@ test('search caret and opened record survive committed input and repaint in narr
   } finally { f.dom.window.close(); }
 });
 
-test('narrow original actions really update the same stable category, binding and hidden preference', async () => {
+test('narrow original actions really update the same stable category and binding; hiding is administrator-only', async () => {
   const f = await setup();
   try {
     f.resize(390); f.records()[0].open = true; f.records()[0].querySelector('.device-detail-button').click();
@@ -97,10 +97,9 @@ test('narrow original actions really update the same stable category, binding an
     f.dom.window.prompt = () => 'device_tracker.rebound'; f.root.querySelector('#bindBtn').click();
     assert.equal(f.card._bindings['device:device-0'], 'device_tracker.rebound');
     assert.match(f.records()[0].textContent, /device_tracker.rebound/);
-    f.root.querySelector('#hideDevice').click();
-    assert.equal(f.card._devicePrefs['device:device-0'].hidden, true);
-    assert.equal(f.records().length, 2); assert.equal(f.card.selectedDevice, null);
-    f.root.querySelector('#showHidden').labels[0].click();
+    assert.equal(f.root.querySelector('#hideDevice'), null, 'Viewer has no hide control (5.4.2)');
+    assert.equal(f.root.querySelector('#showHidden'), null, 'Viewer has no Show hidden control (5.4.2)');
+    assert.equal(f.card._devicePrefs['device:device-0'].hidden, undefined);
     assert.equal(f.records().length, 3); assert.equal(f.requests.length, before);
     assert.equal(f.root.querySelector('#rescanBtn'), null, 'Viewer has no scan control');
     f.hass.connection.connected = false; f.render();
