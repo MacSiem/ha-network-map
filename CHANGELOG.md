@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.4.1 (Unreleased)
+
+- Fixed: after a Home Assistant restart the device, online and offline counts and the last successful scan time could stay unknown, and dashboard summaries read "Not scanned yet", even though the last scan was saved. They now come back from the last saved scan right after the restart, without scanning, together with the online/offline status in the device list and the **New device detected** state. The next scan replaces them. Scans are kept for 30 days.
+- Changed: household members who are not administrators no longer see administrator-only controls greyed out. The **Scan** button, the note that only an administrator can scan and the **Scan comparison** tab are hidden for them; a card set to open on the comparison opens on the device list. Administrators see no change.
+- Fixed: on phones the **Network Map** sidebar panel now shows Home Assistant's toolbar with the menu button and the title, so the sidebar opens without the browser's back button. The panel looks the same as before on wider screens.
+
 ## 5.4.0 (2026-12-06)
 
 - New card sizes for dashboards: `variant: button`, `tile` and `compact` show one summary line, for example "24 devices online · 1 new", in the style of dashboard pill buttons. New or unknown devices turn the summary amber. Administrators get a **Scan now** action; other users see the summary read-only, built from the integration's entities without administrator requests. Tapping opens the full map in a window (a full-screen sheet on phones).
