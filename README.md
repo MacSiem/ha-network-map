@@ -418,7 +418,7 @@ offline.
 The next scan that reaches the network removes the issue. Devices that are off
 or do not answer are normal and never raise an issue.
 
-**Polski:** W **Ustawienia → Naprawy** pojawia się zgłoszenie tylko wtedy, gdy
+**Polski:** W **Ustawienia → System → Problemy** pojawia się zgłoszenie tylko wtedy, gdy
 skan w ogóle nie dotarł do sieci: system zablokował wszystkie połączenia albo
 host Home Assistant nie ma trasy do sieci. Opis mówi, co poprawić; zgłoszenie
 znika po skanie, który dotrze do sieci.

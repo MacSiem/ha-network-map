@@ -92,5 +92,14 @@ class FrontendRegistrationTests(unittest.TestCase):
                 self.assertNotIn(marker, source)
 
 
+    def test_polish_texts_use_the_menu_names_of_polish_home_assistant(self) -> None:
+        card = CARD_PATH.read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("dodaj w Ustawieniach → Urządzenia oraz usługi.", card)
+        self.assertIn("W **Ustawienia → System → Problemy** pojawia się zgłoszenie", readme)
+        for text in (card, readme):
+            self.assertNotRegex(text, r"Napraw(y|ach)\b|Urządzenia i usługi")
+
+
 if __name__ == "__main__":
     unittest.main()

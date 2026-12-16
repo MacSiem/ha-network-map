@@ -2905,7 +2905,7 @@ class HaNetworkMap extends HTMLElement {
 
   _integrationMissingHint() {
     return (this._lang === 'pl')
-      ? 'Brak integracji ha_network_map. Zainstaluj ją z HACS i dodaj w Ustawieniach → Urządzenia i usługi.'
+      ? 'Brak integracji ha_network_map. Zainstaluj ją z HACS i dodaj w Ustawieniach → Urządzenia oraz usługi.'
       : 'The ha_network_map integration is missing. Install it from HACS and add it under Settings → Devices & services.';
   }
 
