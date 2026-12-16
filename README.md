@@ -118,7 +118,7 @@ pagination and scan status.
 2. Add `https://github.com/MacSiem/ha-network-map` with category
    **Integration**.
 3. Install **Network Map** and restart Home Assistant.
-4. **Settings → Devices & services → Add Integration → Network Map** (single
+4. **Settings → Devices & services → Add integration → Network Map** (single
    instance, no fields to fill in).
 5. Administrators can open **Network Map** in the sidebar. The Lovelace card is
    registered automatically — no resource entry needed. The sidebar entry is
@@ -284,7 +284,8 @@ entity IDs. A new installation gets entity IDs in the Home Assistant language at
 setup time, for example `sensor.network_map_devices` in English but
 `sensor.network_map_urzadzenia` in Polish. Before copying an example that uses an
 entity ID, look up the real ID in **Settings → Devices & services → Network Map →
-entities** (or **Settings → Entities**, search "Network Map").
+entities** (or **Settings → Devices & services → Entities**, search "Network
+Map").
 
 **Polski:** Integracja udostępnia sensory liczby urządzeń, urządzeń online i
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
@@ -319,7 +320,8 @@ identyfikatory encji. Nowa instalacja tworzy je w języku Home Assistant z chwil
 konfiguracji, np. `sensor.network_map_urzadzenia` po polsku zamiast
 `sensor.network_map_devices`. Przed skopiowaniem przykładu z identyfikatorem encji
 sprawdź właściwy identyfikator w **Ustawienia → Urządzenia oraz usługi → Network
-Map → encje** (lub **Ustawienia → Encje**, wyszukaj „Network Map”).
+Map → encje** (lub **Ustawienia → Urządzenia oraz usługi → Rejestr encji**,
+wyszukaj „Network Map”).
 
 Device and reachability data also live in the integration's in-memory state and
 are read by the card over the WebSocket commands below. Completed scan history is stored separately in Home Assistant:

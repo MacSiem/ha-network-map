@@ -108,6 +108,12 @@ class FrontendRegistrationTests(unittest.TestCase):
         self.assertIn("Network Map adds an issue to **Settings → System → Repairs** only", readme)
         for text in (card, readme, en):
             self.assertNotRegex(text, r"Settings\s*(→|\\u2192)\s*Repairs")
+        # Button and tab names as Home Assistant shows them.
+        self.assertIn("**Settings → Devices & services → Add integration → Network Map**", readme)
+        self.assertRegex(readme, r"\*\*Settings → Devices & services → Entities\*\*, search \"Network\s+Map\"")
+        self.assertRegex(readme, r"\*\*Ustawienia → Urządzenia oraz usługi → Rejestr encji\*\*,\s+wyszukaj „Network Map”")
+        self.assertNotIn("Add Integration", readme)
+        self.assertNotRegex(readme, r"Settings → Entities|Ustawienia → Encje")
 
 
 if __name__ == "__main__":
