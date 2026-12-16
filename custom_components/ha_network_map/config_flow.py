@@ -84,12 +84,13 @@ class HANetworkMapOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Edit how often open cards re-read the device list, and notifications."""
-        from .notifications import available_notify_services, notification_settings, validate_notification_settings
+        from .notifications import available_notify_services, notification_settings
 
         if user_input is not None:
-            notify = validate_notification_settings({
-                "enabled": user_input[CONF_NOTIFY_NEW_DEVICES],
-                "notify_services": list(user_input.get(CONF_NOTIFY_SERVICES) or []),
+            # Filtered, never raised: the form only offers valid service names.
+            notify = notification_settings({
+                CONF_NOTIFY_NEW_DEVICES: user_input[CONF_NOTIFY_NEW_DEVICES],
+                CONF_NOTIFY_SERVICES: list(user_input.get(CONF_NOTIFY_SERVICES) or []),
             })
             if user_input.get(CONF_SEND_TEST):
                 notifier = self.hass.data.get(DOMAIN, {}).get(DATA_NOTIFIER)
