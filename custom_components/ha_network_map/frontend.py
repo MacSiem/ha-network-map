@@ -10,11 +10,14 @@ from typing import Any
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, EVENT_PANELS_UPDATED
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
 
 from .const import (
     CARD_ELEMENT,
+    DOMAIN,
     CARD_FILENAME,
     CARD_URL,
     PANEL_ICON,
@@ -28,6 +31,9 @@ _LOGGER = logging.getLogger(__name__)
 
 DATA_STATIC = "ha_network_map_static_registered"
 DATA_OWNERSHIP = "ha_network_map_frontend_ownership"
+DATA_PANEL_LANGUAGE_LISTENER = "ha_network_map_panel_language_listener"
+# Translation of the sidebar title: translations/<lang>.json → selector.panel.options.title.
+PANEL_TITLE_KEY = f"component.{DOMAIN}.selector.panel.options.title"
 OWNERSHIP_KEY = "ha_network_map.frontend"
 
 
@@ -206,6 +212,24 @@ async def async_unregister_card(hass: HomeAssistant) -> None:
             await _delete_owned(state, resources, owned, record)
 
 
+async def async_panel_title(hass: HomeAssistant, language: str | None = None) -> str:
+    """Sidebar title in the Home Assistant system language ("Mapa sieci" in Polish).
+
+    Home Assistant's frontend translates only its own built-in panel titles; a
+    custom panel shows the title it was registered with to every user. The
+    title therefore follows the system language (Settings → System → General),
+    not each user's profile language, and changes when that setting changes.
+    """
+    language = language or getattr(hass.config, "language", None) or "en"
+    try:
+        strings = await async_get_translations(hass, language, "selector", [DOMAIN])
+    except Exception:  # noqa: BLE001 - a title must never block setup
+        _LOGGER.debug("Sidebar title translation unavailable", exc_info=True)
+        strings = {}
+    title = strings.get(PANEL_TITLE_KEY)
+    return title if isinstance(title, str) and title.strip() else PANEL_TITLE
+
+
 async def async_register_panel(hass: HomeAssistant) -> bool:
     """Add the admin-only sidebar panel unless the URL path is already taken."""
     panels = hass.data.get(frontend.DATA_PANELS, {})
@@ -216,17 +240,42 @@ async def async_register_panel(hass: HomeAssistant) -> bool:
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=CARD_ELEMENT,
-        sidebar_title=PANEL_TITLE,
+        sidebar_title=await async_panel_title(hass),
         sidebar_icon=PANEL_ICON,
         module_url=versioned_card_url(),
         embed_iframe=False,
         require_admin=True,
         config={},
     )
+    _listen_for_language_changes(hass)
     return True
+
+
+def _listen_for_language_changes(hass: HomeAssistant) -> None:
+    """Follow a change of the system language without a restart."""
+    if hass.data.get(DATA_PANEL_LANGUAGE_LISTENER) is not None:
+        return
+
+    async def _update(_event: Event) -> None:
+        panel = hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_URL_PATH)
+        if panel is None or getattr(panel, "frontend_url_path", None) != PANEL_URL_PATH:
+            return
+        title = await async_panel_title(hass)
+        if panel.sidebar_title != title:
+            panel.sidebar_title = title
+            hass.bus.async_fire(EVENT_PANELS_UPDATED)
+
+    hass.data[DATA_PANEL_LANGUAGE_LISTENER] = hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, _update)
+
+
+@callback
+def _stop_language_listener(hass: HomeAssistant) -> None:
+    if (unsub := hass.data.pop(DATA_PANEL_LANGUAGE_LISTENER, None)) is not None:
+        unsub()
 
 
 def async_unregister_panel(hass: HomeAssistant) -> None:
     """Remove the sidebar panel this integration added (callers track ownership)."""
+    _stop_language_listener(hass)
     if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
         frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)

@@ -116,7 +116,12 @@ pagination and scan status.
 4. **Settings → Devices & services → Add Integration → Network Map** (single
    instance, no fields to fill in).
 5. Administrators can open **Network Map** in the sidebar. The Lovelace card is
-   registered automatically — no resource entry needed.
+   registered automatically — no resource entry needed. The sidebar entry is
+   named in the Home Assistant system language (**Settings → System →
+   General**): "Mapa sieci" in Polish, "Network Map" otherwise. Home Assistant
+   names custom sidebar panels once for every user, so it follows the system
+   language rather than each user's profile; inside the panel the title follows
+   the user's language. A name you give the panel in the sidebar settings stays.
 
 Network Map is also available in the default HACS Integration catalog.
 Search for **Network Map**; custom repository registration is optional.

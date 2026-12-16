@@ -145,5 +145,12 @@
         }
       }
     }
+  },
+  "selector": {
+    "panel": {
+      "options": {
+        "title": "Network Map"
+      }
+    }
   }
 }

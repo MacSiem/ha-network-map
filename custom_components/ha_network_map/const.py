@@ -5,6 +5,7 @@ CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 STATIC_URL_BASE = f"/{DOMAIN}"
 CARD_ELEMENT = "ha-network-map"
 PANEL_URL_PATH = "ha-network-map"
+# English fallback; the sidebar title comes from translations (frontend.async_panel_title).
 PANEL_TITLE = "Network Map"
 PANEL_ICON = "mdi:lan"
 

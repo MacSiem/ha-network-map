@@ -185,3 +185,24 @@ test('the narrow panel shows its title once, in the toolbar; the wide panel keep
     assert.equal(root.querySelector('.card-header'), null);
   } finally { dom.window.close(); }
 });
+
+// 5.4.3 (A2): the sidebar title comes from Home Assistant in the system
+// language; inside the panel the title follows the user's own language,
+// and a panel the user renamed keeps that name.
+test('panel title follows the user language and keeps a renamed panel', () => {
+  for (const [language, sidebarTitle, shown] of [['pl', 'Network Map', 'Mapa sieci'], ['en', 'Mapa sieci', 'Network Map'], ['pl', 'Sieć domowa', 'Sieć domowa']]) {
+    const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/ha-network-map' });
+    try {
+      dom.window.eval(SOURCE);
+      const el = dom.window.document.createElement('ha-network-map');
+      dom.window.document.body.append(el);
+      el.hass = hassFor({ language });
+      el.narrow = true;
+      el.panel = { ...PANEL, title: sidebarTitle };
+      el._integrationDevices = []; el._buildDeviceList(); el._lastHtml = ''; el._doRender();
+      assert.equal(el.shadowRoot.querySelector('.hat-panel-toolbar .hat-panel-title').textContent, shown);
+      el.narrow = false; el._lastHtml = ''; el._doRender();
+      if (shown !== 'Sieć domowa') assert.equal(el.shadowRoot.querySelector('.card-header').textContent.trim(), '📡 ' + shown);
+    } finally { dom.window.close(); }
+  }
+});

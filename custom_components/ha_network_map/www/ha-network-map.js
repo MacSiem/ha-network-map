@@ -1892,6 +1892,7 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
         entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
+        defaultTitle: 'Network Map',
         newDeviceTitle: 'New device on the network', newDevicesTitle: 'New devices on the network', markChecked: 'Mark as checked', noVendor: 'unknown vendor',
         newDevicesChecked: 'Marked as checked because you opened Network Map. The Home Assistant notification was removed.',
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
@@ -1932,6 +1933,7 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
         entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
+        defaultTitle: 'Mapa sieci',
         newDeviceTitle: 'Nowe urządzenie w sieci', newDevicesTitle: 'Nowe urządzenia w sieci', markChecked: 'Oznacz jako sprawdzone', noVendor: 'nieznany producent',
         newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
@@ -1964,6 +1966,7 @@ class HaNetworkMap extends HTMLElement {
     if (wasSmall) { this._unbindSmall?.(); this._unbindSmall = null; this._lastSmallHtml = null; this.shadowRoot.innerHTML = ''; this._renderedShell = null; this._segmentHtml = null; }
     this.shadowRoot.querySelector('.card')?.classList.toggle('compact', config.compact === true);
     this._title = config.title || 'Network Map';
+    this._titleConfigured = !!config.title;
     this._routerIp = typeof config.router_ip === 'string' ? config.router_ip.trim() : '';
     if (!this._firstHassRender && layout.tabs.includes(config.default_tab)) this.activeTab = config.default_tab;
     if (!layout.tabs.includes(this.activeTab)) this.activeTab = layout.default_tab;
@@ -2074,10 +2077,20 @@ class HaNetworkMap extends HTMLElement {
   set narrow(narrow) { this._narrow = narrow === true; this._syncPanelToolbar(); }
   get narrow() { return this._narrow === true; }
 
+  // 5.4.3: without its own title the card is "Mapa sieci" in Polish. The
+  // sidebar title follows the Home Assistant system language; inside the
+  // panel the toolbar follows the user's language unless the panel was renamed.
+  _displayTitle() { return this._titleConfigured ? this._title : this._t('defaultTitle'); }
+
+  _panelTitle() {
+    const title = this._panel?.title;
+    return !title || title === 'Network Map' || title === 'Mapa sieci' ? this._displayTitle() : title;
+  }
+
   _syncPanelToolbar() {
     if (!this._panel && !this._panelToolbar) return;
     if (!this._panelToolbar) this._panelToolbar = createPanelToolbar();
-    const shown = this._panelToolbar.sync(this.shadowRoot, { hass: this._hass, narrow: this._narrow, panel: this._panel, title: this._panel?.title || this._title });
+    const shown = this._panelToolbar.sync(this.shadowRoot, { hass: this._hass, narrow: this._narrow, panel: this._panel, title: this._panelTitle() });
     // The toolbar carries the title, so the card's own title text is left out.
     if (this._panelToolbarShown !== shown) {
       this._panelToolbarShown = shown;
@@ -3065,7 +3078,7 @@ class HaNetworkMap extends HTMLElement {
     const segments = [
       // Without the administrator's Scan button the empty row is left out too.
       ['header', '<div class="card-header-wrapper" data-nm-seg="header">' +
-        (this._showTitle() ? '<div class="card-header">📡 ' + _esc(this._title) + '</div>' : '') +
+        (this._showTitle() ? '<div class="card-header">📡 ' + _esc(this._displayTitle()) + '</div>' : '') +
         (headerFooter ? '<div class="header-footer">' + headerFooter + '</div>' : '') +
         '</div>'],
       ['tabs', '<div class="tabs" data-nm-seg="tabs">' +

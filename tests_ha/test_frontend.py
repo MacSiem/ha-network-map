@@ -101,3 +101,42 @@ async def test_service_accepts_documented_options_and_rejects_invalid_requests(h
         else:
             raise AssertionError(f"Invalid service options accepted: {options}")
         assert network.get_status()["last_scan_finished_at"] == finished
+
+
+async def test_sidebar_title_follows_the_system_language(hass: HomeAssistant) -> None:
+    """A2 (5.4.3): "Mapa sieci" in Polish, "Network Map" in English, from translations."""
+    from homeassistant.const import EVENT_PANELS_UPDATED
+
+    hass.config.language = "pl"
+    entry = await _setup(hass)
+    panel = hass.data[frontend.DATA_PANELS][PANEL_URL_PATH]
+    assert panel.sidebar_title == "Mapa sieci"
+    assert panel.to_response()["title"] == "Mapa sieci"
+
+    # Changing the system language updates the sidebar without a restart.
+    updates = []
+    hass.bus.async_listen(EVENT_PANELS_UPDATED, lambda event: updates.append(event))
+    await hass.config.async_update(language="en")
+    await hass.async_block_till_done()
+    assert hass.data[frontend.DATA_PANELS][PANEL_URL_PATH].sidebar_title == "Network Map"
+    assert len(updates) == 1
+
+    # An unknown language falls back to English; unloading stops following changes.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
+    assert "ha_network_map_panel_language_listener" not in hass.data
+    hass.config.language = "xx"
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data[frontend.DATA_PANELS][PANEL_URL_PATH].sidebar_title == "Network Map"
+
+
+async def test_translations_carry_the_sidebar_title_in_both_languages() -> None:
+    import json
+    from pathlib import Path
+
+    base = Path(__file__).parents[1] / "custom_components" / DOMAIN / "translations"
+    titles = {lang: json.loads((base / f"{lang}.json").read_text(encoding="utf-8"))["selector"]["panel"]["options"]["title"]
+              for lang in ("en", "pl")}
+    assert titles == {"en": "Network Map", "pl": "Mapa sieci"}
