@@ -100,6 +100,15 @@ class FrontendRegistrationTests(unittest.TestCase):
         for text in (card, readme):
             self.assertNotRegex(text, r"Napraw(y|ach)\b|Urządzenia i usługi")
 
+    def test_english_texts_use_the_menu_path_of_home_assistant(self) -> None:
+        # Repairs sits under System in Home Assistant's Settings.
+        card = CARD_PATH.read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        en = (ROOT / "custom_components/ha_network_map/translations/en.json").read_text(encoding="utf-8")
+        self.assertIn("Network Map adds an issue to **Settings → System → Repairs** only", readme)
+        for text in (card, readme, en):
+            self.assertNotRegex(text, r"Settings\s*(→|\\u2192)\s*Repairs")
+
 
 if __name__ == "__main__":
     unittest.main()

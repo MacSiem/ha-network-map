@@ -406,7 +406,7 @@ powiadomienia. Brakująca usługa jest pomijana z ostrzeżeniem w logu.
 
 ## Repairs
 
-Network Map adds an issue to **Settings → Repairs** only when you have to act:
+Network Map adds an issue to **Settings → System → Repairs** only when you have to act:
 when a scan could not reach your network at all, so every device would look
 offline.
 
