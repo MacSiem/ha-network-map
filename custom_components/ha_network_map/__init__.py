@@ -21,6 +21,7 @@ from .const import (
     CONF_REFRESH_INTERVAL,
     DATA_FRONTEND_REGISTERED,
     DATA_HIDDEN,
+    DATA_NOTIFIER,
     DATA_PANEL_REGISTERED,
     DATA_REFRESH_INTERVAL,
     DATA_SCANNER,
@@ -35,6 +36,7 @@ from .frontend import (
     async_unregister_card, async_unregister_panel,
 )
 from .hidden_devices import HiddenDevices
+from .notifications import NewDeviceNotifier, notification_settings
 from .scanner import NetworkScanner
 from .scan_history_store import ScanHistory
 from .websocket_api import SCAN_FIELDS, async_register_commands
@@ -57,7 +59,10 @@ def refresh_interval_from_options(options) -> int:
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Apply changed options in place; open cards pick them up on their next read."""
-    hass.data.setdefault(DOMAIN, {})[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
+    bucket = hass.data.setdefault(DOMAIN, {})
+    bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
+    if (notifier := bucket.get(DATA_NOTIFIER)) is not None:
+        await notifier.async_settings_changed()
 
 
 def _lifecycle_lock(hass: HomeAssistant) -> asyncio.Lock:
@@ -84,6 +89,16 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
     scanner = NetworkScanner(hass, history=history, hidden=hidden)
     bucket[DATA_SCANNER] = scanner
+    # 5.4.3: a Home Assistant notification when a scan finds new devices.
+    notifier = NewDeviceNotifier(hass, lambda: notification_settings(dict(entry.options)))
+
+    def _known_devices() -> frozenset:
+        baseline = history.event_baseline()
+        return history.known_identities() | (baseline[0] if baseline else frozenset())
+
+    await notifier.async_load(_known_devices)
+    bucket[DATA_NOTIFIER] = notifier
+    scanner.on_new_devices = notifier.schedule
     if scanner.last_scan_finished_at is not None:
         # Counters come back from the saved scan: read the device list now
         # (no probe), and again once every integration has started.
@@ -135,6 +150,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         scanner = bucket.pop(DATA_SCANNER, None)
         if scanner is not None:
             scanner.close()
+        notifier = bucket.pop(DATA_NOTIFIER, None)
+        if notifier is not None:
+            notifier.close()
         history = bucket.pop("scan_history", None)
         if history is not None:
             await history.async_close()

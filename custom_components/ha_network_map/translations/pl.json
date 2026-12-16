@@ -16,10 +16,16 @@
         "title": "Opcje Network Map",
         "description": "Otwarte karty Network Map po zmianach odczytują listę urządzeń z Home Assistant najwyżej raz na ten okres. Odczyt nigdy nie skanuje sieci; skanowanie uruchamia tylko administrator.",
         "data": {
-          "refresh_interval": "Okres odświeżania listy urządzeń (sekundy)"
+          "refresh_interval": "Okres odświeżania listy urządzeń (sekundy)",
+          "notify_new_devices": "Powiadamiaj o nowych urządzeniach",
+          "notify_services": "Wysyłaj też na telefony (usługi notify)",
+          "send_test": "Wyślij powiadomienie testowe przy zapisie"
         },
         "data_description": {
-          "refresh_interval": "Od 5 do 600 sekund. Zmiana działa w otwartych kartach przy następnym odczycie, bez restartu Home Assistant."
+          "refresh_interval": "Od 5 do 600 sekund. Zmiana działa w otwartych kartach przy następnym odczycie, bez restartu Home Assistant.",
+          "notify_new_devices": "Gdy skan znajdzie urządzenie, którego wcześniej nie było w sieci, Home Assistant pokaże jedno powiadomienie z jego nazwą, producentem i adresem IP (nigdy z adresem MAC). Pierwszy skan tylko ustala punkt odniesienia i nic nie zgłasza. Domyślnie włączone.",
+          "notify_services": "Opcjonalnie. Wybierz usługi notify, na przykład aplikację Home Assistant na telefonie. Powiadomienia na telefon przechodzą przez usługę push producenta telefonu. Usługa, której już nie ma, jest pomijana z ostrzeżeniem w logu.",
+          "send_test": "Wysyła jedno powiadomienie testowe do Home Assistant i na wybrane telefony z powyższymi ustawieniami, a potem je zapisuje."
         }
       }
     }

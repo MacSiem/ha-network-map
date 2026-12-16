@@ -25,7 +25,12 @@ DEFAULT_REFRESH_INTERVAL_SECONDS = 5
 MIN_REFRESH_INTERVAL_SECONDS = 5
 MAX_REFRESH_INTERVAL_SECONDS = 600
 
+# New-device notifications (5.4.3): on by default, optional notify.* phones.
+CONF_NOTIFY_NEW_DEVICES = "notify_new_devices"
+CONF_NOTIFY_SERVICES = "notify_services"
+
 DATA_SCANNER = "scanner"
+DATA_NOTIFIER = "notifier"
 DATA_HIDDEN = "hidden_devices"
 DATA_REFRESH_INTERVAL = "refresh_interval"
 DATA_FRONTEND_REGISTERED = "_frontend_registered"

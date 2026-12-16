@@ -1817,6 +1817,10 @@ class HaNetworkMap extends HTMLElement {
     this._scanProgress = { current: 0, total: 0 };
     this._lastScanTime = null;
     this._serverScanAt = null; // last completed server scan (any user/browser), ms
+    // 5.4.3: announced new devices not checked yet (administrators only).
+    this._newDevices = [];
+    this._newDevicesChecked = false;
+    this._ackInFlight = false;
     this._listError = false;
     this._scanError = null;
     this._scanAction = { state: 'not_checked', reason: null };
@@ -1888,6 +1892,8 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
         entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
+        newDeviceTitle: 'New device on the network', newDevicesTitle: 'New devices on the network', markChecked: 'Mark as checked', noVendor: 'unknown vendor',
+        newDevicesChecked: 'Marked as checked because you opened Network Map. The Home Assistant notification was removed.',
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
@@ -1926,6 +1932,8 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
         entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
+        newDeviceTitle: 'Nowe urządzenie w sieci', newDevicesTitle: 'Nowe urządzenia w sieci', markChecked: 'Oznacz jako sprawdzone', noVendor: 'nieznany producent',
+        newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
       }
@@ -2121,6 +2129,8 @@ class HaNetworkMap extends HTMLElement {
       this._lastScanTime = null;
       this._serverScanAt = null;
       this._serverScanRead = false;
+      this._newDevices = [];
+      this._newDevicesChecked = false;
       this._listError = false;
       this._scanError = null;
       this.selectedDevice = null;
@@ -2570,6 +2580,12 @@ class HaNetworkMap extends HTMLElement {
         this._serverScanAt = Number.isFinite(finished) && finished > 0 ? Math.floor(finished * 1000) : null;
         this._serverScanRead = true;
         if (this._serverScanAt && !(this._lastScanTime >= this._serverScanAt)) this._lastScanTime = this._serverScanAt;
+        // Only an administrator's read carries the announced new devices.
+        // A list marked as checked by opening the panel stays until Close.
+        const incoming = this._canScan() && Array.isArray(res.new_devices)
+          ? res.new_devices.filter(d => d && typeof d.id === 'string' && typeof d.name === 'string').slice(0, 50) : [];
+        if (incoming.length) { this._newDevices = incoming; this._newDevicesChecked = false; }
+        else if (!this._newDevicesChecked) this._newDevices = [];
         const list = res.devices;
         this._integrationDevices = list;
         const reachMap = {};
@@ -2578,6 +2594,7 @@ class HaNetworkMap extends HTMLElement {
         this._buildDeviceList();
         this._listError = false;
         this._scanError = null;
+        this._autoAcknowledgeNewDevices();
         return true;
       } catch (e) {
         if (!current()) return false;
@@ -2592,6 +2609,41 @@ class HaNetworkMap extends HTMLElement {
       }
     })();
     return request.promise;
+  }
+
+  // Opening the Network Map panel marks the announced devices as checked and
+  // removes the Home Assistant notification; dashboard cards ask first.
+  _autoAcknowledgeNewDevices() {
+    if (!this._panel || !this._canScan() || !this._newDevices.length || this._newDevicesChecked) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    this._acknowledgeNewDevices(true);
+  }
+
+  async _acknowledgeNewDevices(automatic = false) {
+    // One tap is one request: further taps wait for the answer.
+    if (this._ackInFlight || !this._newDevices.length || !this._canScan() || !this._hass?.callWS) return;
+    this._ackInFlight = true;
+    const ids = this._newDevices.map(d => d.id);
+    try {
+      await this._hass.callWS({ type: 'ha_network_map/acknowledge_new_devices', devices: ids });
+      if (automatic) this._newDevicesChecked = true;
+      else this._newDevices = [];
+    } catch (_) {
+      // The list stays; the administrator can try again.
+    } finally {
+      this._ackInFlight = false;
+      if (!this._disconnected) this._doRender();
+    }
+  }
+
+  _newDevicesHtml() {
+    if (!this._canScan() || !this._newDevices.length) return '';
+    const items = this._newDevices.map(d => '<li><strong>' + _esc(d.name) + '</strong> (' + _esc(d.vendor || this._t('noVendor')) + '), <span class="mn">' + _esc(d.ip || '—') + '</span></li>').join('');
+    const action = this._newDevicesChecked
+      ? '<p>' + _esc(this._t('newDevicesChecked')) + '</p><button type="button" class="rb" id="closeNewDevices">' + _esc(this._t('close')) + '</button>'
+      : '<button type="button" class="rb" id="ackNewDevices"' + (this._ackInFlight ? ' disabled' : '') + '>' + _esc(this._t('markChecked')) + '</button>';
+    return '<div class="new-devices" data-nm-seg="new-devices" role="status" style="margin:8px 12px;padding:10px 14px;border:1px solid var(--bento-warning-border,var(--warning-color,#b45309));border-radius:var(--bento-radius-sm);font-size:13px;">' +
+      '<strong>' + _esc(this._t(this._newDevices.length === 1 ? 'newDeviceTitle' : 'newDevicesTitle')) + '</strong><ul style="margin:6px 0;padding-inline-start:18px">' + items + '</ul>' + action + '</div>';
   }
 
   _comparisonBoundary(reason) {
@@ -3027,6 +3079,8 @@ class HaNetworkMap extends HTMLElement {
     if (this._layout?.show_header === false) segments.shift();
     if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
     if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
+    const newDevices = this._newDevicesHtml();
+    if (newDevices) segments.push(['new-devices', newDevices]);
     segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + this._scanActionHtml(ui) + '</div>']);
     segments.push(...content);
     if (this._scanInProgress) segments.push(['overlay', _nmSeg('overlay', this._renderScanOverlay())]);
@@ -3597,6 +3651,9 @@ class HaNetworkMap extends HTMLElement {
         }));
       });
     }
+
+    _nmOn(this.shadowRoot.querySelector('#ackNewDevices'), 'click', () => this._acknowledgeNewDevices(false));
+    _nmOn(this.shadowRoot.querySelector('#closeNewDevices'), 'click', () => { this._newDevices = []; this._newDevicesChecked = false; this._doRender(); });
 
     const retryDevices = this.shadowRoot.querySelector('#retryDevices');
     if (retryDevices) _nmOn(retryDevices, 'click', async () => {

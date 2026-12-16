@@ -16,10 +16,16 @@
         "title": "Network Map options",
         "description": "Open Network Map cards re-read the device list from Home Assistant after changes, at most once per this interval. Reading never probes the network; scans run only when an administrator starts one.",
         "data": {
-          "refresh_interval": "Device list refresh interval (seconds)"
+          "refresh_interval": "Device list refresh interval (seconds)",
+          "notify_new_devices": "Notify about new devices",
+          "notify_services": "Also send to phones (notify services)",
+          "send_test": "Send a test notification when saving"
         },
         "data_description": {
-          "refresh_interval": "Between 5 and 600 seconds. Changes apply to open cards on their next read, without restarting Home Assistant."
+          "refresh_interval": "Between 5 and 600 seconds. Changes apply to open cards on their next read, without restarting Home Assistant.",
+          "notify_new_devices": "When a scan finds a device that was never seen on the network before, Home Assistant shows one notification with its name, vendor and IP address (never the MAC address). The first scan only sets the starting point and notifies nothing. On by default.",
+          "notify_services": "Optional. Choose notify services, for example the Home Assistant app on a phone. Phone notifications travel through the phone maker's push service. A service that no longer exists is skipped with a warning in the log.",
+          "send_test": "Sends one test notification to Home Assistant and to the chosen phones with the settings above, then saves them."
         }
       }
     }

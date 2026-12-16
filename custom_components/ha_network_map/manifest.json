@@ -10,6 +10,7 @@
     "http",
     "lovelace",
     "panel_custom",
+    "persistent_notification",
     "websocket_api"
   ],
   "documentation": "https://github.com/MacSiem/ha-network-map",

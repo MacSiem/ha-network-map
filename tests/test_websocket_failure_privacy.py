@@ -17,7 +17,7 @@ def handler(name, scanner):
     node.decorator_list = []
     future = ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0)
     module = ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[]))
-    namespace = {'_scanner': lambda hass: scanner, '_LOGGER': LOGGER, '_refresh_interval': lambda hass: 5}
+    namespace = {'_scanner': lambda hass: scanner, '_LOGGER': LOGGER, '_refresh_interval': lambda hass: 5, '_notifier': lambda hass: None}
     exec(compile(module, str(SOURCE), 'exec'), namespace)
     return namespace[name]
 

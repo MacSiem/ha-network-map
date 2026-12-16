@@ -188,6 +188,9 @@ class NetworkScanner:
         self._last_scan_finished_at: float | None = None
         self._scan_lock = asyncio.Lock()
         self._listeners: set = set()
+        # Called with the proven new devices (id, name, vendor, IP; no MAC)
+        # after a scan; set by the integration to its notifier (5.4.3).
+        self.on_new_devices = None
         # Native observations (counts only, never names or addresses):
         # whether a scan is running, and what the last completed scan proved.
         self._scanning = False
@@ -447,7 +450,12 @@ class NetworkScanner:
                     # Scan remains successful; never claim the history was saved.
                     self._history_status = "save_failed"
                     _LOGGER.warning("Completed scan history unavailable")
-            self._emit_new_device_event(snapshot)
+            new_ids = self._emit_new_device_event(snapshot)
+            if new_ids and self.on_new_devices is not None and not self._closed:
+                try:
+                    self.on_new_devices(self._new_device_details(snapshot, new_ids))
+                except Exception:  # a notification must never fail a completed scan
+                    _LOGGER.warning("New device notification could not be scheduled", exc_info=True)
             # Entities are refreshed when _scan_activity ends, right after this.
             # The operation has finished; the lock exits before the caller sees this result.
             return self.get_status() | {"queued": False}
@@ -509,8 +517,29 @@ class NetworkScanner:
             except Exception:  # pragma: no cover - an entity must not break scanning
                 _LOGGER.exception("Network Map observability listener failed")
 
-    def _emit_new_device_event(self, snapshot: dict[str, Any]) -> None:
-        """Emit one benign edge-triggered event for a proven newly known device."""
+    def _new_device_details(self, snapshot: dict[str, Any], new_ids) -> list[dict[str, Any]]:
+        """Name, vendor and IP of the proven new devices; hidden ones left out.
+
+        The MAC address is never included: notifications may leave the home
+        through a phone's push service.
+        """
+        rows = {row["stable_id"]: row for row in snapshot["records"] if row["stable_id"] in new_ids}
+        vendors = {}
+        for device in self._devices.values():
+            identity = _identity(device.to_dict())
+            if identity in rows and device.manufacturer:
+                vendors[identity] = device.manufacturer
+        hidden = self._hidden.ids() if self._hidden is not None else frozenset()
+        return [
+            {"id": identity, "name": rows[identity]["name"], "vendor": vendors.get(identity), "ip": rows[identity]["ip"]}
+            for identity in sorted(rows) if identity not in hidden
+        ]
+
+    def _emit_new_device_event(self, snapshot: dict[str, Any]) -> frozenset:
+        """Emit one benign edge-triggered event for a proven newly known device.
+
+        Returns the stable identities proven new by this scan (may be empty).
+        """
         unidentified = snapshot.get("unknown_identity_count")
         self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
         # A first sample or a changed measurement policy sets the starting
@@ -532,6 +561,7 @@ class NetworkScanner:
             bus = getattr(self.hass, "bus", None)
             if bus is not None:
                 bus.async_fire(EVENT_NEW_DEVICE, {"count": new_count})
+        return new_ids or frozenset()
 
     def get_status(self) -> dict[str, Any]:
         # Counts (and the sensors built on them) cover exactly the devices the

@@ -322,14 +322,24 @@ are read by the card over the WebSocket commands below. Completed scan history i
 | `ha_network_map/scan_history` | Admin only | Metadata for retained completed scans, without probing |
 | `ha_network_map/compare_scans` | Admin only | Compare two retained scans, without probing |
 | `ha_network_map/set_device_hidden` | Admin only | Hide or show one device for every user (`device`: stable ID such as `device:<registry id>`, `hidden`: true/false) |
+| `ha_network_map/acknowledge_new_devices` | Admin only | Mark announced new devices as checked (all, or `devices`: list of IDs); removes the notification |
+| `ha_network_map/notification_settings` | Admin only | New-device notification settings and the `notify` services to choose from |
+| `ha_network_map/set_notification_settings` | Admin only | Save `notifications`: `{enabled, notify_services}` |
+| `ha_network_map/send_test_notification` | Admin only | Send one test notification; reports delivered, skipped and failed services |
+
+An administrator's `list_devices` reply also carries `new_devices`: announced
+devices not checked yet (name, vendor, IP address, no MAC address).
 
 ## Options
 
-**Settings → Devices & services → Network Map → Configure** offers one option:
+**Settings → Devices & services → Network Map → Configure** offers these options:
 
 | Option | Default | Range | Effect |
 |---|---|---|---|
 | Device list refresh interval | 5 s | 5–600 s | How often an open card re-reads the device list after Home Assistant changes |
+| Notify about new devices | On | on/off | A Home Assistant notification when a scan finds a device never seen before (see [Notifications](#notifications)) |
+| Also send to phones | none | `notify` services | The same text to the chosen phones or people |
+| Send a test notification when saving | off | — | Sends one test notification with the settings being saved |
 
 The new value applies to open cards on their next device-list read, without
 restarting Home Assistant or reloading the integration. A refresh only reads
@@ -340,6 +350,49 @@ the `ha_network_map.scan` service — use an automation (below) for periodic sca
 **Polski:** W opcjach integracji można ustawić okres odświeżania listy urządzeń
 (5–600 s, domyślnie 5 s). Zmiana działa bez restartu Home Assistant. Odświeżanie
 nie skanuje sieci; okresowe skanowanie ustawisz automatyzacją.
+
+## Notifications
+
+Out of the box, without automations or YAML, Network Map tells you when a scan
+finds a device that was never seen on your network before:
+
+- The first scan only sets the starting point and notifies nothing. Devices in
+  scans saved before 5.4.3 are never announced after the upgrade.
+- Home Assistant shows **one** notification, "New device on the network", with
+  each new device's name, vendor and IP address. The MAC address is never
+  included. A later scan with more new devices replaces the notification
+  instead of adding another one.
+- Each device is announced once. The memory is kept in Home Assistant
+  (`.storage/ha_network_map.notifications`), so a restart never notifies again.
+  A list that was not checked yet is shown again in Home Assistant after a
+  restart; phones are not notified again.
+- The notification goes away when an administrator opens **Network Map** in the
+  sidebar, presses **Mark as checked** in a card, hides the device, or dismisses
+  the notification in Home Assistant.
+- Only a device that answered the scan itself, in a scan that covered every
+  device it could probe, counts as new; this is the same rule as **New device
+  detected** and the `ha_network_map_new_device` event.
+
+**Phones (optional).** In **Settings → Devices & services → Network Map →
+Configure**, choose one or more `notify` services, for example the Home
+Assistant app on a phone (`notify.mobile_app_…`). The phone gets the same title
+and a short list of up to five devices. A service that no longer exists is
+skipped with a warning in the log, and an error on one phone does not stop the
+others. Tick **Send a test notification when saving** to check the setup.
+Switch **Notify about new devices** off to stop all of it; devices found while
+it is off are not announced later.
+
+**Polski:** Bez automatyzacji i YAML Mapa sieci powiadamia, gdy skan znajdzie
+urządzenie, którego wcześniej nie było w sieci. Pierwszy skan tylko ustala punkt
+odniesienia; urządzenia z zapisanych skanów sprzed 5.4.3 nie są zgłaszane po
+aktualizacji. Home Assistant pokazuje jedno powiadomienie „Nowe urządzenie w
+sieci” z nazwą, producentem i adresem IP (bez adresu MAC); kolejne nowe
+urządzenia zastępują to powiadomienie, a nie dodają nowego. Każde urządzenie
+jest zgłaszane raz, także po restarcie. Powiadomienie znika, gdy administrator
+otworzy **Mapę sieci** na pasku bocznym, naciśnie **Oznacz jako sprawdzone** w
+karcie, ukryje urządzenie albo zamknie powiadomienie. W **Konfiguruj** można
+wybrać telefony (usługi `notify`), wysłać powiadomienie testowe albo wyłączyć
+powiadomienia. Brakująca usługa jest pomijana z ostrzeżeniem w logu.
 
 ## Services
 
@@ -442,6 +495,11 @@ action:
   the browser.
 - Entities, their attributes and the integration diagnostics carry counts,
   times and settings only: no device names, IP or MAC addresses.
+- New-device notifications show the device name, vendor and IP address, never
+  the MAC address. The Home Assistant notification stays in Home Assistant and
+  is visible to every user, like the map itself. Phone notifications, if an
+  administrator chose phones, travel through the phone's push service (for
+  example Apple or Google) like any other Home Assistant phone notification.
 - No telemetry, no analytics, no CDN-hosted assets.
 
 ## FAQ

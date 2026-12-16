@@ -189,7 +189,8 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
 
     def _handler(self, name, **namespace):
         base = {"_LOGGER": Mock(), "DOMAIN": const.DOMAIN, "DATA_HIDDEN": const.DATA_HIDDEN,
-                "DATA_SCANNER": const.DATA_SCANNER, "_refresh_interval": lambda hass: 30}
+                "DATA_SCANNER": const.DATA_SCANNER, "DATA_NOTIFIER": const.DATA_NOTIFIER,
+                "_refresh_interval": lambda hass: 30, "_notifier": lambda hass: None}
         base.update(namespace)
         return _source_function(self.SOURCE, name, base)
 
@@ -228,6 +229,41 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
         await handler(hass, connection, {"id": 3, "device": "<script>", "hidden": True})
         connection.send_error.assert_called_once_with(3, "invalid_device", "Invalid device")
         self.assertEqual(hidden.ids(), {"device:router"})
+
+    async def test_announced_new_devices_reach_administrators_only(self):
+        pending = [{"id": "device:tv", "name": "TV", "vendor": "Acme", "ip": "192.0.2.9", "found_at": 1.0}]
+        notifier = SimpleNamespace(pending=lambda: list(pending))
+
+        async def list_devices(**kwargs):
+            return []
+
+        scanner = SimpleNamespace(list_devices=list_devices, last_scan_finished_at=None)
+        handler = self._handler("_ws_list", _scanner=lambda hass: scanner, _notifier=lambda hass: notifier)
+        for admin in (False, True):
+            connection = SimpleNamespace(user=SimpleNamespace(is_admin=admin), send_error=Mock(), send_result=Mock())
+            await handler(object(), connection, {"id": 1, "include_non_network": False, "include_hidden": False})
+            result = connection.send_result.call_args.args[1]
+            self.assertEqual("new_devices" in result, admin)
+            if admin:
+                self.assertEqual(result["new_devices"], pending)
+
+    async def test_hiding_a_device_marks_it_checked_in_the_notification(self):
+        hidden = hidden_devices.HiddenDevices(None, store=MemoryStore())
+        acknowledged = []
+
+        async def acknowledge(ids):
+            acknowledged.append(list(ids))
+            return 1
+
+        notifier = SimpleNamespace(async_acknowledge=acknowledge)
+        hass = SimpleNamespace(data={const.DOMAIN: {const.DATA_HIDDEN: hidden, const.DATA_SCANNER: SimpleNamespace(hidden_changed=Mock()),
+                                                    const.DATA_NOTIFIER: notifier}})
+        handler = self._handler("_ws_set_hidden")
+        connection = SimpleNamespace(send_error=Mock(), send_result=Mock())
+        await handler(hass, connection, {"id": 2, "device": "device:tv", "hidden": True})
+        # Showing it again (Undo) does not announce it again or touch the notification.
+        await handler(hass, connection, {"id": 3, "device": "device:tv", "hidden": False})
+        self.assertEqual(acknowledged, [["device:tv"]])
 
     def test_write_command_is_admin_only_and_registered(self):
         source = self.SOURCE.read_text(encoding="utf-8")
