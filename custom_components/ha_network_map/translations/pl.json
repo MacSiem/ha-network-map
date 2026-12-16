@@ -27,16 +27,48 @@
   "entity": {
     "sensor": {
       "devices": {
-        "name": "Urządzenia"
+        "name": "Urządzenia",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Skan",
+            "state": {
+              "not_scanned": "Brak skanu — uruchom skanowanie"
+            }
+          }
+        }
       },
       "online": {
-        "name": "Dostępne"
+        "name": "Dostępne",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Skan",
+            "state": {
+              "not_scanned": "Brak skanu — uruchom skanowanie"
+            }
+          }
+        }
       },
       "offline": {
-        "name": "Niedostępne"
+        "name": "Niedostępne",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Skan",
+            "state": {
+              "not_scanned": "Brak skanu — uruchom skanowanie"
+            }
+          }
+        }
       },
       "last_successful_scan": {
-        "name": "Ostatni udany skan"
+        "name": "Ostatni udany skan",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Skan",
+            "state": {
+              "not_scanned": "Brak skanu — uruchom skanowanie"
+            }
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -59,6 +91,18 @@
               "full": "Pełne",
               "partial": "Częściowe"
             }
+          },
+          "detection": {
+            "name": "Wykrywanie nowych urządzeń",
+            "state": {
+              "not_scanned": "Brak skanu — uruchom skanowanie",
+              "baseline": "Pierwszy pełny skan zapisany jako punkt odniesienia; urządzenia, które dołączą później, będą zgłaszane jako nowe",
+              "compared": "Porównano z punktem odniesienia",
+              "partial": "Ostatni skan był niepełny, więc nie można tego stwierdzić"
+            }
+          },
+          "baseline_since": {
+            "name": "Punkt odniesienia od"
           }
         }
       },

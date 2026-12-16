@@ -40,7 +40,7 @@ from .const import (
     EVENT_NEW_DEVICE,
 )
 
-from .scan_history import _identity, _utc, advance_new_device_baseline, build_snapshot
+from .scan_history import _identity, _utc, build_snapshot, new_device_step
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -194,6 +194,11 @@ class NetworkScanner:
         self._new_devices: int | None = None
         self._unidentified_devices: int | None = None
         self._last_coverage: str | None = None
+        # How the last scan relates to the new-device starting point
+        # (not_scanned / baseline / compared / partial) and when that starting
+        # point was set (ISO time of the scan), for the entity attributes.
+        self._detection = "not_scanned"
+        self._baseline_since: str | None = None
         baseline = history.event_baseline() if history and hasattr(history, "event_baseline") else None
         self._event_baseline = baseline
         # Reachability measured by the last saved scan, by stable identity, until
@@ -230,6 +235,10 @@ class NetworkScanner:
         self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
         self._new_devices = saved.get("new_devices")
         self._last_coverage = saved.get("coverage")
+        if saved.get("detection") in ("baseline", "compared", "partial"):
+            self._detection = saved["detection"]
+        if isinstance(saved.get("baseline_since"), str):
+            self._baseline_since = saved["baseline_since"]
         if saved.get("baseline") is not None:
             self._event_baseline = saved["baseline"]
 
@@ -463,9 +472,10 @@ class NetworkScanner:
         """Counts from the last completed scan; None when it could not tell.
 
         ``new_devices`` follows exactly the ``ha_network_map_new_device`` rule
-        (``scan_history.advance_new_device_baseline``): set when the scan's IP
-        targets were fully covered with the same measurement policy as the
-        baseline, counting only new devices that answered the scan themselves. ``unidentified_devices`` counts
+        (``scan_history.new_device_step``): 0 for the scan that set the
+        starting point, the number of new devices that answered the scan
+        themselves after a comparable full scan, and None before the first
+        full scan or after a partial one. ``unidentified_devices`` counts
         scanned devices without a stable identity (no device or MAC, or shared).
         """
         return {
@@ -473,6 +483,10 @@ class NetworkScanner:
             "unidentified_devices": self._unidentified_devices,
             "coverage": self._last_coverage,
         }
+
+    def detection(self) -> dict[str, str | None]:
+        """Why the new-device state is what it is (a word and a time, no device data)."""
+        return {"detection": self._detection, "baseline_since": self._baseline_since}
 
     def close(self) -> None:
         """Reject late capture after integration unload without new probes."""
@@ -499,13 +513,18 @@ class NetworkScanner:
         """Emit one benign edge-triggered event for a proven newly known device."""
         unidentified = snapshot.get("unknown_identity_count")
         self._unidentified_devices = unidentified if isinstance(unidentified, int) else None
-        # A first sample, a changed measurement policy or an incomplete capture
-        # cannot establish a new device; only a device that answered can be new.
-        self._event_baseline, new_count, coverage = advance_new_device_baseline(
+        # A first sample or a changed measurement policy sets the starting
+        # point (no device is new in it); an incomplete capture proves nothing.
+        # Only a device that answered can be new.
+        self._event_baseline, new_ids, coverage, reset = new_device_step(
             self._event_baseline, snapshot
         )
+        new_count = None if new_ids is None else len(new_ids)
         self._new_devices = new_count
         self._last_coverage = coverage
+        if reset:
+            self._baseline_since = snapshot["finished_at"]
+        self._detection = "partial" if new_ids is None else "baseline" if reset else "compared"
         if new_count:
             # The scanner helpers are also deliberately usable without a
             # running Home Assistant event bus. Production always has one;

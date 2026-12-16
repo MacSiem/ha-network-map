@@ -1712,6 +1712,10 @@ function nmSummary(hass, config = {}, local = {}) {
   if (scanning) value = pl ? 'Skanowanie…' : 'Scanning…';
   else if (online === null || total === null) value = pl ? 'Brak skanu' : 'Not scanned yet';
   else value = pl ? `${online} ${nmPlural(true, online, { one: 'urządzenie', few: 'urządzenia', many: 'urządzeń' })} online` : `${online} ${online === 1 ? 'device' : 'devices'} online`;
+  // 5.4.3: an unknown count says why and what to do, not only "Not scanned yet".
+  if (!parts.length && !scanning && (online === null || total === null)) {
+    parts.push(admin ? (pl ? 'Uruchom skanowanie, aby zobaczyć urządzenia' : 'Run a scan to see your devices') : (pl ? 'Skanowanie może uruchomić administrator' : 'An administrator can run a scan'));
+  }
   if (!parts.length) {
     if (!scanning && total !== null && online !== null && total !== online) parts.push(pl ? `${total} łącznie` : `${total} total`);
     if (since) parts.push(pl ? `skan ${since}` : `scanned ${since}`);
@@ -1884,6 +1888,7 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Open HA device', openEntity: 'Open HA entity',
         entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
+        noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
       pl: {
@@ -1921,6 +1926,7 @@ class HaNetworkMap extends HTMLElement {
         openDevice: 'Otwórz urządzenie HA', openEntity: 'Otwórz encję HA',
         entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
+        noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
       }
     };
@@ -2114,6 +2120,7 @@ class HaNetworkMap extends HTMLElement {
       this._scanResults = {};
       this._lastScanTime = null;
       this._serverScanAt = null;
+      this._serverScanRead = false;
       this._listError = false;
       this._scanError = null;
       this.selectedDevice = null;
@@ -2561,6 +2568,7 @@ class HaNetworkMap extends HTMLElement {
         // so the status badge reflects scans started anywhere, not only here.
         const finished = res.last_scan_finished_at;
         this._serverScanAt = Number.isFinite(finished) && finished > 0 ? Math.floor(finished * 1000) : null;
+        this._serverScanRead = true;
         if (this._serverScanAt && !(this._lastScanTime >= this._serverScanAt)) this._lastScanTime = this._serverScanAt;
         const list = res.devices;
         this._integrationDevices = list;
@@ -2973,6 +2981,10 @@ class HaNetworkMap extends HTMLElement {
     if (action === 'not_checked' && this._serverScanAt) {
       const when = nmFormatWhen(this._serverScanAt, this._hass);
       return ui.statusHtml('success') + ' ' + _esc(this._t('lastSuccessfulScan') + ' ' + when);
+    }
+    // 5.4.3: before the first scan anywhere, say so and what to do.
+    if (action === 'not_checked' && this._serverScanRead && !this._serverScanAt) {
+      return ui.statusHtml(action) + ' <span class="no-scan-hint">' + _esc(this._t(this._canScan() ? 'noScanYetAdmin' : 'noScanYetUser')) + '</span>';
     }
     return ui.statusHtml(action) + (this._scanAction?.reason ? ' ' + _esc(this._scanMessage(this._scanAction.reason)) : '');
   }

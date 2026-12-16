@@ -85,7 +85,8 @@ async def test_scan_in_progress_and_new_device_follow_completed_scans(hass) -> N
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.network_map_scan_in_progress").state == "off"
     first = hass.states.get("binary_sensor.network_map_new_device_detected")
-    assert first.state == "unknown"
+    # 5.4.3: the first full scan is the starting point: off, not unknown.
+    assert first.state == "off" and first.attributes["detection"] == "baseline"
     assert first.attributes["unidentified_devices"] == 0 and first.attributes["coverage"] == "full"
 
     _add_devices(hass, {"Phone": 3})
@@ -135,8 +136,8 @@ async def test_new_device_is_detected_in_a_home_with_zigbee_devices(hass) -> Non
     await scanner.scan(ports=[80])
     await hass.async_block_till_done()
     first = hass.states.get("binary_sensor.network_map_new_device_detected")
-    # First scan ever: a baseline, no flood of "new" devices.
-    assert first.state == "unknown" and first.attributes["coverage"] == "full" and events == []
+    # First scan ever: a baseline, no flood of "new" devices (off since 5.4.3).
+    assert first.state == "off" and first.attributes["coverage"] == "full" and events == []
 
     # A new laptop that does not answer cannot be proven yet.
     _add_devices(hass, {"Laptop": 4})

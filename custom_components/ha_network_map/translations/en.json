@@ -27,16 +27,48 @@
   "entity": {
     "sensor": {
       "devices": {
-        "name": "Devices"
+        "name": "Devices",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Scan",
+            "state": {
+              "not_scanned": "No scan yet — run a scan"
+            }
+          }
+        }
       },
       "online": {
-        "name": "Online"
+        "name": "Online",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Scan",
+            "state": {
+              "not_scanned": "No scan yet — run a scan"
+            }
+          }
+        }
       },
       "offline": {
-        "name": "Offline"
+        "name": "Offline",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Scan",
+            "state": {
+              "not_scanned": "No scan yet — run a scan"
+            }
+          }
+        }
       },
       "last_successful_scan": {
-        "name": "Last successful scan"
+        "name": "Last successful scan",
+        "state_attributes": {
+          "scan_state": {
+            "name": "Scan",
+            "state": {
+              "not_scanned": "No scan yet — run a scan"
+            }
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -59,6 +91,18 @@
               "full": "Full",
               "partial": "Partial"
             }
+          },
+          "detection": {
+            "name": "New-device detection",
+            "state": {
+              "not_scanned": "No scan yet — run a scan",
+              "baseline": "First full scan saved as the starting point; devices that join later are reported as new",
+              "compared": "Compared with the starting point",
+              "partial": "Last scan was incomplete, so it could not tell"
+            }
+          },
+          "baseline_since": {
+            "name": "Starting point since"
           }
         }
       },

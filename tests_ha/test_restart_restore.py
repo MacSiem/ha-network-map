@@ -162,10 +162,30 @@ async def test_new_device_state_comes_back_from_the_saved_scans(hass, monkeypatc
     _write_saved_scan(hass, ids)
     await _setup(hass)
     state = hass.states.get(NEW_DEVICE)
-    # One full saved scan only sets the baseline: nothing proven new, coverage known.
-    assert state.state == "unknown"
+    # NM-HC-NEW (5.4.3): one full saved scan sets the starting point, so nothing
+    # in it is new: the state is off (it was unknown up to 5.4.2), and the
+    # attributes say why and since when.
+    assert state.state == "off"
+    assert state.attributes["new_devices"] == 0
     assert state.attributes["coverage"] == "full"
     assert state.attributes["unidentified_devices"] == 0
+    assert state.attributes["detection"] == "baseline"
+    assert state.attributes["baseline_since"].startswith(time.strftime("%Y-%m-%dT", time.gmtime(FINISHED)))
+    assert "scan_state" not in hass.states.get("sensor.network_map_devices").attributes
+
+
+async def test_before_the_first_scan_entities_say_no_scan_yet(hass, monkeypatch) -> None:
+    _never_probe(monkeypatch)
+    _add_devices(hass)
+    await _setup(hass)
+    for entity_id in (*COUNTS, LAST_SCAN):
+        state = hass.states.get(entity_id)
+        assert state.state == "unknown"
+        assert state.attributes["scan_state"] == "not_scanned"
+    state = hass.states.get(NEW_DEVICE)
+    assert state.state == "unknown"
+    assert state.attributes["detection"] == "not_scanned"
+    assert state.attributes["baseline_since"] is None
 
 
 async def test_device_list_and_card_status_show_the_saved_scan(hass, hass_ws_client, monkeypatch) -> None:

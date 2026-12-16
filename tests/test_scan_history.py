@@ -49,8 +49,25 @@ class NewDeviceEvidenceTests(unittest.TestCase):
     def test_first_scan_sets_the_baseline_from_every_listed_device_without_reporting(self):
         first = ip_scan([row("a", "192.0.2.1")] + [row(f"d{index}", f"192.0.2.{index + 10}", reachable=index % 2 == 0) for index in range(20)], no_ip=8)
         baseline, new_count, coverage = history.advance_new_device_baseline(None, first)
-        self.assertEqual((new_count, coverage), (None, "full"))
+        # 5.4.3 (NM-HC-NEW): the starting point reports 0 new devices, not unknown.
+        self.assertEqual((new_count, coverage), (0, "full"))
         self.assertEqual(len(baseline[0]), 21)
+
+    def test_new_device_step_reports_the_new_identities_and_the_reset(self):
+        first = ip_scan([row("a", "192.0.2.1")])
+        baseline, new_ids, coverage, reset = history.new_device_step(None, first)
+        self.assertEqual((new_ids, coverage, reset), (frozenset(), "full", True))
+        _, new_ids, _, reset = history.new_device_step(baseline, ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")]))
+        self.assertEqual((new_ids, reset), (frozenset({"device:tv"}), False))
+
+    def test_replay_explains_the_detection_state_and_since_when(self):
+        self.assertEqual(history.replay_new_device_baseline([])["detection"], "not_scanned")
+        first = ip_scan([row("a", "192.0.2.1")])
+        one = history.replay_new_device_baseline([first])
+        self.assertEqual((one["detection"], one["new_ids"], one["baseline_since"]), ("baseline", frozenset(), first["finished_at"]))
+        second = ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")])
+        two = history.replay_new_device_baseline([first, second])
+        self.assertEqual((two["detection"], two["new_ids"], two["baseline_since"]), ("compared", frozenset({"device:tv"}), first["finished_at"]))
 
     def test_a_device_asleep_during_the_baseline_scan_is_not_new_when_it_wakes(self):
         baseline, _, _ = history.advance_new_device_baseline(None, ip_scan([row("a", "192.0.2.1"), row("phone", "192.0.2.2", reachable=False)]))

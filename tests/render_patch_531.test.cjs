@@ -33,6 +33,9 @@ function fixture({ admin = false, observer = true } = {}) {
   const hass = { language: 'en', user: { id: 'u', is_admin: admin }, states: {}, connection: { connected: true },
     callWS: async command => { calls.push(command); if (command.type === 'ha_network_map/list_devices') return { devices: payload, refresh_interval: 5 }; return command.type === 'config/device_registry/list' ? [] : {}; } };
   card._hass = hass; card._lang = 'en';
+  // The seeded rows stand for an earlier device read (5.4.3 shows the
+  // "No scan yet" hint only after the server answered).
+  card._serverScanRead = true;
   card._integrationDevices = payload; card._buildDeviceList(); card._doRender();
   const root = card.shadowRoot;
   const seg = key => root.querySelector('[data-nm-seg="' + key + '"]');

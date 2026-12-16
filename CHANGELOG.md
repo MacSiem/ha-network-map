@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.4.3 (Unreleased)
+
+- Changed: **New device detected** no longer stays unknown after the first scan. The first full scan is the starting point, so nothing in it is new and the sensor is off (with one saved scan it is off after a restart too). It is unknown only before the first full scan and after an incomplete scan. New attributes say why: `detection` (no scan yet, starting point, compared, incomplete) and `baseline_since` (when the starting point was set). Device, online, offline and last scan sensors that are unknown say "No scan yet — run a scan", and the card explains a missing first scan: administrators are told to press **Scan**, other users that an administrator can run one.
+
 ## 5.4.2 (2026-12-07)
 
 - Fixed: the last scan time above the device list ("Last scan:") used the browser's clock format, for example a 12-hour time in a Polish interface, and had no date. Scan times now follow your Home Assistant profile: its language, the 12 or 24-hour setting and the local or server time zone. A scan from an earlier day also shows its date. The last successful scan line and the dates in the scan comparison follow the same setting.

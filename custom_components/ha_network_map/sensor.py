@@ -47,6 +47,14 @@ class NetworkMapScanResultSensor(NetworkMapNativeEntity, RestoreSensor):
             return self._restored
         return self._live_value(status)
 
+    @property
+    def extra_state_attributes(self):
+        # Explains an unknown value: no scan has completed yet (5.4.3). Once a
+        # value is shown the attribute is left out.
+        if self.native_value is None:
+            return {"scan_state": "not_scanned"}
+        return None
+
 
 class NetworkMapCountSensor(NetworkMapScanResultSensor):
     """A count from the most recent successful scan, never a guessed zero."""

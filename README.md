@@ -236,9 +236,15 @@ MAC address that an administrator has not hidden. Integration and service entrie
 without an address are not counted. After a Home Assistant restart the four
 sensors show the last completed scan again (restored by Home Assistant, counts
 and the time only) until the next scan replaces them; they are unknown only if
-no scan has ever completed. **New device detected** is on when the last completed scan proved a
-newly seen device and stays on until the next scan; it is unknown when a scan
-cannot prove it (the first scan, a changed scan policy or partial coverage).
+no scan has ever completed; an unknown sensor then has the attribute
+`scan_state: not_scanned`, shown as "No scan yet — run a scan". **New device
+detected** is on when the last completed scan proved a newly seen device and
+stays on until the next scan. The first full scan (or the first one after the
+scan settings changed) becomes the starting point: nothing in it is new, so the
+sensor is off. It is unknown before the first full scan and after a partial
+scan, which cannot prove anything. The `detection` attribute says which case
+applies (`not_scanned`, `baseline`, `compared` or `partial`) and
+`baseline_since` is the time of the starting-point scan.
 Coverage counts only the devices the scan can probe: devices without an IP
 address (for example Zigbee or Bluetooth) and public addresses outside the scan
 scope are left out. Coverage is partial when the device cap was reached,
@@ -247,8 +253,9 @@ scan reports nothing. Only a new device that answered the scan itself counts as
 new. Known devices that do not answer (a sleeping phone, a laptop that is off)
 do not block detection and are not reported as new when they wake up, and a known
 device that drops out of the list for a while (a phone away from home) is not new
-when it comes back. Its attributes are counts only:
-`new_devices`, `unidentified_devices` and `coverage`. **Scan in progress**
+when it comes back. Its attributes carry no device data: the counts
+`new_devices` and `unidentified_devices`, `coverage`, `detection` and
+`baseline_since`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
 entity registry. An administrator may enable it in the device's entity settings;
 pressing it invokes the existing administrator-only scan service with the caller's
@@ -273,9 +280,14 @@ entities** (or **Settings → Entities**, search "Network Map").
 offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
 skanowania wartości są nieznane; po restarcie Home Assistant pokazują wynik
 ostatniego ukończonego skanu (same liczby i czas) do następnego skanu.
-**Wykryto nowe urządzenie** jest włączony, gdy
-ostatni skan potwierdził nowe urządzenie (atrybuty to tylko liczby), a
-**Skanowanie w toku** (diagnostyczny) w trakcie skanu. Przycisk **Scan network** jest domyślnie
+Nieznany sensor ma wtedy atrybut `scan_state: not_scanned` („Brak skanu —
+uruchom skanowanie”). **Wykryto nowe urządzenie** jest włączony, gdy
+ostatni skan potwierdził nowe urządzenie (atrybuty nie zawierają danych
+urządzeń). Pierwszy pełny skan staje się punktem odniesienia: nic w nim nie jest
+nowe, więc sensor jest wyłączony. Nieznany jest tylko przed pierwszym pełnym
+skanem i po skanie niepełnym; atrybut `detection` mówi, który przypadek zachodzi,
+a `baseline_since` podaje czas skanu odniesienia. Sensor
+**Skanowanie w toku** (diagnostyczny) jest włączony w trakcie skanu. Przycisk **Scan network** jest domyślnie
 wyłączony; administrator może go włączyć w ustawieniach encji urządzenia.
 Wywołuje on istniejącą usługę administratora z kontekstem osoby wywołującej;
 automatyzacje systemowe podlegają zwykłym zasadom tej usługi. Konfiguracja,

@@ -172,17 +172,18 @@ def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, frozenset, tupl
     fingerprint = (tuple(method["ports"]), method["timeout"], method["max_concurrent"], scope["include_public_ips"])
     return ("full" if complete else "partial"), identities, answered, fingerprint
 
-def advance_new_device_baseline(baseline, snapshot: dict):
-    """Apply one completed scan to the new-device baseline.
+def new_device_step(baseline, snapshot: dict):
+    """Apply one completed scan to the new-device baseline, with the details.
 
-    Returns ``(baseline, new_count, coverage)``; ``new_count`` is None when the
-    scan cannot prove anything. Shared by the live ``ha_network_map_new_device``
-    event and the baseline restored from saved scans:
+    Returns ``(baseline, new_ids, coverage, reset)``. ``new_ids`` is the set of
+    stable identities proven new by this scan, or None when the scan cannot
+    prove anything. ``reset`` is True when this scan became the starting point
+    (the first full scan, or the first one with another measurement policy).
 
-    * a partial scan leaves the baseline unchanged and reports nothing;
+    * a partial scan leaves the baseline unchanged and reports nothing (None);
     * the first scan, or one with another measurement policy, sets the baseline
-      from every listed identity, answering or not, and reports nothing, so a
-      device asleep at that time is known when it wakes up;
+      from every listed identity, answering or not, and reports no new device
+      (an empty set), so a device asleep at that time is known when it wakes up;
     * otherwise only identities that answered this scan themselves and are not
       in the baseline are new. A newly listed device that did not answer is
       left out of the baseline so it is reported once it answers;
@@ -191,11 +192,43 @@ def advance_new_device_baseline(baseline, snapshot: dict):
     """
     coverage, identities, answered, fingerprint = new_device_evidence(snapshot)
     if coverage != "full":
-        return baseline, None, coverage
+        return baseline, None, coverage, False
     if baseline is None or baseline[1] != fingerprint:
-        return (identities, fingerprint), None, coverage
+        return (identities, fingerprint), frozenset(), coverage, True
     known = baseline[0]
-    return (known | answered, fingerprint), len(answered - known), coverage
+    return (known | answered, fingerprint), frozenset(answered - known), coverage, False
+
+def advance_new_device_baseline(baseline, snapshot: dict):
+    """Apply one completed scan to the new-device baseline.
+
+    Returns ``(baseline, new_count, coverage)``; ``new_count`` is None when the
+    scan cannot prove anything (partial coverage). Shared by the live
+    ``ha_network_map_new_device`` event and the baseline restored from saved
+    scans. Since 5.4.3 the scan that sets the baseline reports 0 new devices
+    instead of None: nothing in it is new, because it is the starting point.
+    See :func:`new_device_step` for the rules.
+    """
+    baseline, new_ids, coverage, _reset = new_device_step(baseline, snapshot)
+    return baseline, (None if new_ids is None else len(new_ids)), coverage
+
+def replay_new_device_baseline(snapshots_oldest_first) -> dict:
+    """Replay saved scans oldest first with the live rule (used after a restart).
+
+    ``detection`` is ``not_scanned`` (no saved scan), ``baseline`` (the last
+    full scan set the starting point), ``compared`` (the last full scan was
+    compared with the starting point) or ``partial`` (the last scan could not
+    prove anything). ``baseline_since`` is the finish time of the scan that set
+    the current starting point.
+    """
+    baseline = new_ids = coverage = baseline_since = None
+    detection = "not_scanned"
+    for snapshot in snapshots_oldest_first:
+        baseline, new_ids, coverage, reset = new_device_step(baseline, snapshot)
+        if reset:
+            baseline_since = snapshot["finished_at"]
+        detection = "partial" if new_ids is None else "baseline" if reset else "compared"
+    return {"baseline": baseline, "new_ids": new_ids, "coverage": coverage,
+            "detection": detection, "baseline_since": baseline_since}
 
 def retain(snapshots: list[dict], now: datetime) -> list[dict]:
     return sorted((deepcopy(s) for s in snapshots if now-MAX_AGE <= _utc(s["finished_at"]) <= now+timedelta(minutes=5)),key=lambda s:_utc(s["finished_at"]),reverse=True)[:MAX_SNAPSHOTS]

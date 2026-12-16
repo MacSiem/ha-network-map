@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store as HAStore
 from homeassistant.core import CoreState
 from homeassistant.exceptions import HomeAssistantError
 
-from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, advance_new_device_baseline, _utc
+from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, metadata, compare_snapshots, validate_snapshot, replay_new_device_baseline, _utc
 
 
 class Store(HAStore):
@@ -174,10 +174,7 @@ class ScanHistory:
         replayed oldest first with the same rule as live scans, so partial scans
         are ignored and a device asleep at baseline time stays known.
         """
-        baseline = None
-        for snapshot in reversed(self._retained()):
-            baseline, _, _ = advance_new_device_baseline(baseline, snapshot)
-        return baseline
+        return replay_new_device_baseline(reversed(self._retained()))["baseline"]
 
     def last_scan(self):
         """The latest saved scan and what it proved, for a restart. No Store call.
@@ -188,11 +185,20 @@ class ScanHistory:
         WebSocket; ``snapshot`` is None when no completed scan is retained.
         """
         rows = self._retained()
-        baseline, new_devices, coverage = None, None, None
-        for snapshot in reversed(rows):
-            baseline, new_devices, coverage = advance_new_device_baseline(baseline, snapshot)
-        return {"snapshot": rows[0] if rows else None, "baseline": baseline,
-                "new_devices": new_devices, "coverage": coverage}
+        replay = replay_new_device_baseline(reversed(rows))
+        new_ids = replay["new_ids"]
+        return {"snapshot": rows[0] if rows else None, "baseline": replay["baseline"],
+                "new_devices": None if new_ids is None else len(new_ids), "coverage": replay["coverage"],
+                "detection": replay["detection"], "baseline_since": replay["baseline_since"]}
+
+    def known_identities(self) -> frozenset:
+        """Every stable identity listed in a retained saved scan (any coverage).
+
+        Used once, when the new-device notification memory is created on an
+        upgrade, so a device already seen before 5.4.3 is never announced.
+        """
+        return frozenset(row["stable_id"] for snapshot in self._retained()
+                         for row in snapshot["records"] if row["stable_id"])
 
     def comparison(self,before_id=None,after_id=None):
         rows = self._retained()

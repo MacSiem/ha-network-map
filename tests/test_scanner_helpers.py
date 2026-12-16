@@ -565,7 +565,7 @@ class NativeObservabilityScanTests(unittest.IsolatedAsyncioTestCase):
         await network.scan(ports=[80])
         # The first scan ever sets the baseline and reports nothing, however many devices it sees.
         self.assertEqual(events, [])
-        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "full"})
+        self.assertEqual(network.observations(), {"new_devices": 0, "unidentified_devices": 0, "coverage": "full"})
         phase[0] = 1
         await network.scan(ports=[80])
         self.assertEqual(events, [(scanner.EVENT_NEW_DEVICE, {"count": 1})])
@@ -634,8 +634,9 @@ class DashboardObservationTests(unittest.IsolatedAsyncioTestCase):
         network, phase, events = self.make_scanner()
         self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": None, "coverage": None})
         await network.scan(ports=[80])
-        # First sample cannot prove a new device.
-        self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "full"})
+        # The first sample is the starting point: nothing in it is new (0, not unknown).
+        self.assertEqual(network.observations(), {"new_devices": 0, "unidentified_devices": 0, "coverage": "full"})
+        self.assertEqual(network.detection()["detection"], "baseline")
         phase[0] = 1
         await network.scan(ports=[80])
         self.assertEqual(network.observations()["new_devices"], 1)
@@ -663,6 +664,26 @@ class DashboardObservationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             scanner.DEFAULT_MAX_DEVICES_PER_SCAN = original_cap
         self.assertEqual(network.observations(), {"new_devices": None, "unidentified_devices": 0, "coverage": "partial"})
+
+    async def test_detection_explains_unknown_baseline_compared_and_partial(self):
+        network, phase, events = self.make_scanner()
+        self.assertEqual(network.detection(), {"detection": "not_scanned", "baseline_since": None})
+        await network.scan(ports=[80])
+        first = network.detection()
+        self.assertEqual(first["detection"], "baseline")
+        self.assertRegex(first["baseline_since"], r"Z$")
+        phase[0] = 1
+        await network.scan(ports=[80])
+        # The starting point stays the first scan; the second is compared with it.
+        self.assertEqual(network.detection(), {"detection": "compared", "baseline_since": first["baseline_since"]})
+        original_cap = scanner.DEFAULT_MAX_DEVICES_PER_SCAN
+        scanner.DEFAULT_MAX_DEVICES_PER_SCAN = 1
+        try:
+            await network.scan(ports=[80])
+        finally:
+            scanner.DEFAULT_MAX_DEVICES_PER_SCAN = original_cap
+        self.assertEqual(network.detection()["detection"], "partial")
+        self.assertIsNone(network.observations()["new_devices"])
 
     async def test_scan_in_progress_is_reported_and_cleared_after_success_and_failure(self):
         network, phase, events = self.make_scanner()

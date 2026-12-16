@@ -18,8 +18,10 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
 class NetworkMapNewDeviceBinarySensor(NetworkMapNativeEntity, BinarySensorEntity):
     """On when the last completed scan proved at least one newly seen device.
 
-    Unknown until a scan can compare against the previous one with the same
-    measurement policy and full coverage. Stays on until the next scan.
+    Off after the first full scan, which sets the starting point (nothing in it
+    is new), and after a comparable full scan with no new device. Unknown before
+    the first full scan and after a partial scan, which cannot prove anything;
+    the ``detection`` attribute says which. Stays on until the next scan.
     """
 
     _attr_translation_key = "new_device"
@@ -36,10 +38,15 @@ class NetworkMapNewDeviceBinarySensor(NetworkMapNativeEntity, BinarySensorEntity
     def extra_state_attributes(self):
         # Counts only; the device list stays behind the administrator WebSocket.
         observed = self._scanner.observations()
+        detection = self._scanner.detection()
         return {
             "new_devices": observed["new_devices"],
             "unidentified_devices": observed["unidentified_devices"],
             "coverage": observed["coverage"],
+            # not_scanned / baseline / compared / partial, translated in the UI.
+            "detection": detection["detection"],
+            # When the current starting point was set; new devices count from then.
+            "baseline_since": detection["baseline_since"],
         }
 
 

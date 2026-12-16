@@ -102,9 +102,13 @@ class Scanner:
         self.presses = 0
         self.scan_in_progress = False
         self.observed = {"new_devices": None, "unidentified_devices": None, "coverage": None}
+        self.detected = {"detection": "not_scanned", "baseline_since": None}
 
     def observations(self):
         return dict(self.observed)
+
+    def detection(self):
+        return dict(self.detected)
 
     def get_status(self):
         return self.status
@@ -125,8 +129,11 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         entities = []
         asyncio.run(sensor.async_setup_entry(hass, entry, entities.extend))
         self.assertEqual([entity.native_value for entity in entities], [None, None, None, None])
+        # 5.4.3: an unknown value says why (translated "No scan yet — run a scan").
+        self.assertEqual([entity.extra_state_attributes for entity in entities], [{"scan_state": "not_scanned"}] * 4)
         scanner.status.update(device_count=4, reachable=3, unreachable=1, last_scan_finished_at=1)
         self.assertEqual([entity.native_value for entity in entities[:3]], [4, 3, 1])
+        self.assertEqual([entity.extra_state_attributes for entity in entities], [None] * 4)
         self.assertEqual(entities[3].native_value.isoformat(), "1970-01-01T00:00:01+00:00")
         self.assertEqual({entity._attr_unique_id for entity in entities}, {
             "entry-id_devices", "entry-id_online", "entry-id_offline", "entry-id_last_successful_scan",
@@ -231,7 +238,8 @@ class DashboardEntitiesTests(unittest.TestCase):
         scanner.scan_in_progress = True
         self.assertTrue(new_device.is_on)
         self.assertTrue(scanning.is_on)
-        self.assertEqual(new_device.extra_state_attributes, {"new_devices": 2, "unidentified_devices": 1, "coverage": "full"})
+        self.assertEqual(new_device.extra_state_attributes, {"new_devices": 2, "unidentified_devices": 1, "coverage": "full",
+                                                             "detection": "not_scanned", "baseline_since": None})
         scanner.observed.update(new_devices=0)
         self.assertFalse(new_device.is_on)
         # Both refresh from the same scanner listener as the count sensors.
