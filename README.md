@@ -80,7 +80,7 @@ je po zaznaczeniu **Pokaż ukryte**. Ukrycie nie zmienia skanowania ani historii
 skanów. Ukrywanie jest decyzją administratora: użytkownik bez uprawnień
 administratora widzi wspólny widok bez **Pokaż ukryte**, a w szczegółach
 urządzenia wyszarzony przycisk **Ukryj urządzenie** z informacją „Tylko
-administrator może ukrywać urządzenia.”. Po ukryciu urządzenia administrator
+administrator może ukrywać urządzenia”. Po ukryciu urządzenia administrator
 może przez 30 sekund nacisnąć **Cofnij**.
 
 ## Screenshots
