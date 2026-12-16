@@ -152,5 +152,15 @@
         "title": "Network Map"
       }
     }
+  },
+  "issues": {
+    "scan_blocked": {
+      "title": "Network Map cannot scan: connections are blocked",
+      "description": "The last scan could not open a single connection: this system refused permission for all {count} connection attempts, so every device would look offline. Something on the Home Assistant host blocks outgoing connections, for example a firewall, AppArmor or a container setting. Allow Home Assistant to open TCP connections to your home network, then press **Rescan** in Network Map. This message goes away after a scan that reaches your network."
+    },
+    "no_network": {
+      "title": "Network Map cannot scan: no route to your network",
+      "description": "The last scan could not reach any device: the Home Assistant host has no route to the network of the scanned addresses ({count} connection attempts), so every device would look offline. Check that the Home Assistant host, or its container or virtual machine, is connected to your home network (cable or Wi-Fi, and host or bridged networking for a container). Then press **Rescan** in Network Map. This message goes away after a scan that reaches your network."
+    }
   }
 }

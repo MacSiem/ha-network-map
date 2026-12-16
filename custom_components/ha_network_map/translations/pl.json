@@ -152,5 +152,15 @@
         "title": "Mapa sieci"
       }
     }
+  },
+  "issues": {
+    "scan_blocked": {
+      "title": "Mapa sieci nie może skanować: połączenia są blokowane",
+      "description": "Ostatni skan nie otworzył ani jednego połączenia: system odmówił zgody na wszystkie próby połączenia ({count}), więc każde urządzenie wyglądałoby na niedostępne. Coś na hoście Home Assistant blokuje połączenia wychodzące, na przykład zapora, AppArmor albo ustawienie kontenera. Pozwól Home Assistant otwierać połączenia TCP do sieci domowej, a potem naciśnij **Skanuj** w Mapie sieci. Ten komunikat zniknie po skanie, który dotrze do sieci."
+    },
+    "no_network": {
+      "title": "Mapa sieci nie może skanować: brak trasy do sieci",
+      "description": "Ostatni skan nie dotarł do żadnego urządzenia: host Home Assistant nie ma trasy do sieci skanowanych adresów (prób połączenia: {count}), więc każde urządzenie wyglądałoby na niedostępne. Sprawdź, czy host Home Assistant albo jego kontener lub maszyna wirtualna jest podłączony do sieci domowej (kabel lub Wi-Fi, a dla kontenera sieć typu host lub most). Potem naciśnij **Skanuj** w Mapie sieci. Ten komunikat zniknie po skanie, który dotrze do sieci."
+    }
   }
 }

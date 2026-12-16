@@ -18,6 +18,7 @@ sockets.
 from __future__ import annotations
 
 import asyncio
+import errno
 import ipaddress
 import logging
 import math
@@ -191,6 +192,9 @@ class NetworkScanner:
         # Called with the proven new devices (id, name, vendor, IP; no MAC)
         # after a scan; set by the integration to its notifier (5.4.3).
         self.on_new_devices = None
+        # Called with the probe outcome counts of a completed scan, so the
+        # integration can raise or clear a Repairs issue (5.4.3).
+        self.on_scan_outcomes = None
         # Native observations (counts only, never names or addresses):
         # whether a scan is running, and what the last completed scan proved.
         self._scanning = False
@@ -393,6 +397,7 @@ class NetworkScanner:
                 targets.append((key,row["ip"]))
 
             sem = asyncio.Semaphore(max(1, int(max_concurrent)))
+            outcomes = {"open": 0, "refused": 0, "down": 0, "blocked": 0, "no_route": 0}
 
             async def _probe(key: str, ip: str) -> None:
                 open_ports: list[int] = []
@@ -400,6 +405,7 @@ class NetworkScanner:
                 for port in ports_tuple:
                     async with sem:
                         status = await self._tcp_status(ip, port, timeout)
+                    outcomes[status if status in outcomes else "down"] += 1
                     if status == "open":
                         open_ports.append(port)
                         host_up = True
@@ -450,6 +456,11 @@ class NetworkScanner:
                     # Scan remains successful; never claim the history was saved.
                     self._history_status = "save_failed"
                     _LOGGER.warning("Completed scan history unavailable")
+            if self.on_scan_outcomes is not None and not self._closed:
+                try:
+                    self.on_scan_outcomes(dict(outcomes))
+                except Exception:  # a Repairs update must never fail a completed scan
+                    _LOGGER.warning("Scan problem report could not be updated", exc_info=True)
             new_ids = self._emit_new_device_event(snapshot)
             if new_ids and self.on_new_devices is not None and not self._closed:
                 try:
@@ -737,13 +748,24 @@ class NetworkScanner:
         response within the timeout, i.e. host unreachable/filtered). The
         refused vs down distinction is what lets the scanner mark live devices
         with no scannable open port as reachable instead of unreachable.
+        ``"blocked"`` (this system refused the connection: permission denied)
+        and ``"no_route"`` (this host has no route to that network) count as
+        not reachable too; they only feed the Repairs check (5.4.3).
         """
         try:
             fut = asyncio.open_connection(ip, port)
             reader, writer = await asyncio.wait_for(fut, timeout=timeout)
         except ConnectionRefusedError:
             return "refused"
-        except (asyncio.TimeoutError, OSError):
+        except PermissionError:
+            return "blocked"
+        except asyncio.TimeoutError:
+            return "down"
+        except OSError as err:
+            if err.errno in (errno.ENETUNREACH, errno.ENETDOWN):
+                return "no_route"
+            if err.errno in (errno.EPERM, errno.EACCES):
+                return "blocked"
             return "down"
         try:
             writer.close()

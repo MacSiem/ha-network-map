@@ -404,6 +404,25 @@ karcie, ukryje urządzenie albo zamknie powiadomienie. W **Konfiguruj** można
 wybrać telefony (usługi `notify`), wysłać powiadomienie testowe albo wyłączyć
 powiadomienia. Brakująca usługa jest pomijana z ostrzeżeniem w logu.
 
+## Repairs
+
+Network Map adds an issue to **Settings → Repairs** only when you have to act:
+when a scan could not reach your network at all, so every device would look
+offline.
+
+| Issue | Cause | What to do |
+|---|---|---|
+| Connections are blocked | The system refused permission for every connection attempt (a firewall, AppArmor or a container setting) | Allow Home Assistant to open TCP connections to your home network, then scan again |
+| No route to your network | The Home Assistant host has no route to the scanned addresses | Connect the host, container or virtual machine to your home network (host or bridged networking), then scan again |
+
+The next scan that reaches the network removes the issue. Devices that are off
+or do not answer are normal and never raise an issue.
+
+**Polski:** W **Ustawienia → Naprawy** pojawia się zgłoszenie tylko wtedy, gdy
+skan w ogóle nie dotarł do sieci: system zablokował wszystkie połączenia albo
+host Home Assistant nie ma trasy do sieci. Opis mówi, co poprawić; zgłoszenie
+znika po skanie, który dotrze do sieci.
+
 ## Services
 
 ### `ha_network_map.scan`

@@ -37,6 +37,7 @@ from .frontend import (
 )
 from .hidden_devices import HiddenDevices
 from .notifications import NewDeviceNotifier, notification_settings
+from .repairs import async_delete_scan_issues, async_update_scan_issues
 from .scanner import NetworkScanner
 from .scan_history_store import ScanHistory
 from .websocket_api import SCAN_FIELDS, async_register_commands
@@ -99,6 +100,8 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     await notifier.async_load(_known_devices)
     bucket[DATA_NOTIFIER] = notifier
     scanner.on_new_devices = notifier.schedule
+    # 5.4.3: a Repairs issue only when a scan could not reach the network at all.
+    scanner.on_scan_outcomes = lambda outcomes: async_update_scan_issues(hass, outcomes)
     if scanner.last_scan_finished_at is not None:
         # Counters come back from the saved scan: read the device list now
         # (no probe), and again once every integration has started.
@@ -173,3 +176,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 bucket.pop(DATA_FRONTEND_CLEANUP_PENDING, None)
         _LOGGER.debug("Network Map unloaded (entry_id=%s)", entry.entry_id)
         return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Removing the integration also removes its Repairs issues."""
+    async_delete_scan_issues(hass)
