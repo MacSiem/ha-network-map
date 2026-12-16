@@ -1603,6 +1603,8 @@ const NM_LAYOUT = {
   summary: (hass, config) => nmSummary(hass, config),
 };
 const NM_SMALL_VARIANTS = ['button', 'tile', 'compact'];
+// 5.4.3: how long hiding a device can be undone.
+const NM_UNDO_MS = 30000;
 // Default entity ids, used only when the frontend entity registry is not available.
 const NM_DEFAULT_ENTITIES = {
   devices: 'sensor.network_map_devices', online: 'sensor.network_map_online',
@@ -1893,6 +1895,7 @@ class HaNetworkMap extends HTMLElement {
         entity: 'Entity', scanned: 'Last scan:', lastSuccessfulScan: 'Last successful scan:', previous: 'Previous', next: 'Next', unknownStatus: 'Not measured',
         listFailed: 'Could not load devices. Try again.', retry: 'Retry',
         defaultTitle: 'Network Map',
+        hideAdminOnly: 'Only an administrator can hide devices.', hiddenUndoText: '{name} is hidden for everyone.', undo: 'Undo',
         newDeviceTitle: 'New device on the network', newDevicesTitle: 'New devices on the network', markChecked: 'Mark as checked', noVendor: 'unknown vendor',
         newDevicesChecked: 'Marked as checked because you opened Network Map. The Home Assistant notification was removed.',
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
@@ -1934,6 +1937,7 @@ class HaNetworkMap extends HTMLElement {
         entity: 'Encja', scanned: 'Ostatni skan:', lastSuccessfulScan: 'Ostatni udany skan:', previous: 'Poprzednia', next: 'Następna', unknownStatus: 'Nie zmierzono',
         listFailed: 'Nie udało się pobrać urządzeń. Spróbuj ponownie.', retry: 'Spróbuj ponownie',
         defaultTitle: 'Mapa sieci',
+        hideAdminOnly: 'Tylko administrator może ukrywać urządzenia.', hiddenUndoText: 'Urządzenie {name} jest ukryte dla wszystkich.', undo: 'Cofnij',
         newDeviceTitle: 'Nowe urządzenie w sieci', newDevicesTitle: 'Nowe urządzenia w sieci', markChecked: 'Oznacz jako sprawdzone', noVendor: 'nieznany producent',
         newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
@@ -3092,6 +3096,8 @@ class HaNetworkMap extends HTMLElement {
     if (this._layout?.show_header === false) segments.shift();
     if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
     if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
+    const undo = this._undoHideHtml();
+    if (undo) segments.push(['undo', undo]);
     const newDevices = this._newDevicesHtml();
     if (newDevices) segments.push(['new-devices', newDevices]);
     segments.push(['action', '<div id="scanActionResult" data-nm-seg="action" role="status" style="margin:8px 12px;">' + this._scanActionHtml(ui) + '</div>']);
@@ -3280,6 +3286,58 @@ class HaNetworkMap extends HTMLElement {
     return segments;
   }
 
+  _applyHidden(id, hide) {
+    // The shared choice replaces any older browser-only flag for this device.
+    if (this._devicePrefs[id]?.hidden !== undefined) {
+      const { hidden: _legacy, ...rest } = this._devicePrefs[id];
+      this._devicePrefs[id] = rest;
+      this._saveDevicePrefs();
+    }
+    for (const row of this._integrationDevices || []) if (row && this._preferenceId(row) === id) row.hidden = hide;
+  }
+
+  _offerUndoHide(id, name) {
+    this._clearUndoHide();
+    this._undoHide = { id, name, inFlight: false };
+    this._undoTimer = setTimeout(() => { this._undoTimer = null; this._undoHide = null; if (!this._disconnected) this._doRender(); }, NM_UNDO_MS);
+  }
+
+  _clearUndoHide() {
+    clearTimeout(this._undoTimer);
+    this._undoTimer = null;
+    this._undoHide = null;
+  }
+
+  async _undoHideDevice() {
+    const undo = this._undoHide;
+    // One tap is one request; the offer ends with the answer.
+    if (!undo || undo.inFlight || !this._canScan() || !this._hass?.callWS) return;
+    undo.inFlight = true;
+    this._doRender();
+    try {
+      await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: undo.id, hidden: false });
+    } catch (_) {
+      undo.inFlight = false;
+      this._hiddenError = true;
+      if (this._undoHide === undo) this._doRender();
+      return;
+    }
+    this._hiddenError = false;
+    if (this._undoHide === undo) this._clearUndoHide();
+    this._applyHidden(undo.id, false);
+    this._buildDeviceList();
+    this._doRender();
+    await this._reloadFromApi(); this._doRender();
+  }
+
+  _undoHideHtml() {
+    const undo = this._undoHide;
+    if (!undo || !this._canScan()) return '';
+    return '<div data-nm-seg="undo" role="status" class="undo-hide" style="margin:8px 12px;padding:8px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid var(--bento-border,var(--divider-color));border-radius:var(--bento-radius-sm);font-size:13px;">' +
+      '<span>' + _esc(this._t('hiddenUndoText').replace('{name}', undo.name || '')) + '</span>' +
+      '<button type="button" class="rb" id="undoHide"' + (undo.inFlight ? ' disabled' : '') + '>' + _esc(this._t('undo')) + '</button></div>';
+  }
+
   _renderDeviceDetail(d) {
     let rows = [
       [this._t('deviceName'), _esc(d.icon) + ' ' + _esc(d.name)],
@@ -3299,9 +3357,12 @@ class HaNetworkMap extends HTMLElement {
       (d.entity_id ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.entity_id) + '">' + this._t('openEntity') + '</button>' : '');
     // Hiding is saved in Home Assistant for all users, so only an administrator
     // gets the button; other users see the shared view (5.4.2).
+    // 5.4.3: other users see the control greyed out with the reason.
     const admin = this._canScan();
     const hidden = d.hidden === true || !!this._devicePrefs[d.preferenceId]?.hidden;
-    const hideButton = admin ? '<button class="rb" id="hideDevice">' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> ' : '';
+    const hideButton = admin
+      ? '<button class="rb" id="hideDevice"' + (this._hideInFlight ? ' disabled' : '') + '>' + (hidden ? this._t('showDevice') : this._t('hideDevice')) + '</button> '
+      : '<button type="button" class="rb" id="hideDeviceLocked" disabled aria-describedby="hideDeviceReason">' + this._t('hideDevice') + '</button> <span id="hideDeviceReason" class="admin-reason">' + _esc(this._t('hideAdminOnly')) + '</span> ';
 
     return '<div class="dd" id="dD"><button class="dc" id="cD">✕ ' + this._t('close') + '</button><div style="clear:both"></div>' +
       rh + '<div style="margin-top:12px">' + categorySelect + ' ' + hideButton + links + ' ' + bindHtml + '</div>' +
@@ -3738,29 +3799,32 @@ class HaNetworkMap extends HTMLElement {
       const id = device.preferenceId;
       const hide = !device.hidden;
       // Only an administrator gets the button; this guards a stale click.
-      if (!this._canScan() || !this._hass?.callWS) return;
+      // One tap is one request: a redraw while saving cannot send another.
+      if (!this._canScan() || !this._hass?.callWS || this._hideInFlight) return;
+      this._hideInFlight = true;
       hideDevice.disabled = true;
       try {
         await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: hide });
       } catch (err) {
+        this._hideInFlight = false;
         this._hiddenError = true;
         hideDevice.disabled = false;
         this._doRender();
         return;
       }
+      this._hideInFlight = false;
       this._hiddenError = false;
-      // The shared choice replaces any older browser-only flag for this device.
-      if (this._devicePrefs[id]?.hidden !== undefined) {
-        const { hidden: _legacy, ...rest } = this._devicePrefs[id];
-        this._devicePrefs[id] = rest;
-        this._saveDevicePrefs();
-      }
-      for (const row of this._integrationDevices || []) if (row && this._preferenceId(row) === id) row.hidden = hide;
+      this._applyHidden(id, hide);
+      // 5.4.3: hiding can be undone for 30 seconds.
+      if (hide) this._offerUndoHide(id, device.name);
+      else if (this._undoHide?.id === id) this._clearUndoHide();
       this.selectedDevice = null;
       this._buildDeviceList();
       this._doRender();
       await this._reloadFromApi(); this._doRender();
     });
+    const undoHide = this.shadowRoot.querySelector('#undoHide');
+    if (undoHide && this._undoHide) _nmOn(undoHide, 'click', () => this._undoHideDevice());
 
     this.shadowRoot.querySelectorAll('th[data-s]').forEach(th => {
       _nmOn(th, 'click', () => {
@@ -3932,6 +3996,8 @@ class HaNetworkMap extends HTMLElement {
 .dl { flex:0 1 auto;min-width:0; }
 .dv { flex:1 1 140px;min-width:0;overflow-wrap:break-word; }
 .hidden-hint { margin:8px 0 0;font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
+.admin-reason { font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
+#hideDeviceLocked:disabled { opacity:.5;cursor:not-allowed; }
 #comparison h2 {font-size:18px;}
 .comparison-controls {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0;}
 #comparison button,#comparison select {min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--bento-border);border-radius:8px;background:var(--bento-card);color:var(--bento-text);font:inherit;max-width:100%;}

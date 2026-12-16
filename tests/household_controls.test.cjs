@@ -1,7 +1,8 @@
 // 5.4.2: hiding devices is an administrator choice saved in Home Assistant.
 // A household member sees the administrator's shared view: no "Show hidden"
-// checkbox, no "Hide device" button and no hiding hint, with no empty row
-// left behind, and no administrator WebSocket call from any control.
+// checkbox and no hiding hint, with no empty row left behind, and no
+// administrator WebSocket call from any control. 5.4.3 (V7): the device
+// details show "Hide device" greyed out with the reason instead of nothing.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
@@ -65,7 +66,24 @@ test('household with no devices has no Show hidden checkbox either', () => {
   } finally { f.close(); }
 });
 
-test('household device details have no Hide device button and no hiding hint', async () => {
+for (const [language, label, reason] of [['pl', 'Ukryj urządzenie', 'Tylko administrator może ukrywać urządzenia.'], ['en', 'Hide device', 'Only an administrator can hide devices.']]) {
+  test(`household device details show Hide device greyed out with the reason (${language})`, async () => {
+    const f = fixture({ admin: false, language });
+    try {
+      f.card.selectedDevice = f.card.devices[1]; f.card._doRender();
+      const locked = f.root.querySelector('#hideDeviceLocked');
+      assert.ok(locked, 'greyed control present');
+      assert.equal(locked.disabled, true);
+      assert.equal(locked.textContent, label);
+      assert.equal(f.root.getElementById(locked.getAttribute('aria-describedby')).textContent, reason);
+      locked.click();
+      await flush();
+      assert.deepEqual(f.adminCalls(), []);
+    } finally { f.close(); }
+  });
+}
+
+test('household device details have no working Hide device button and no hiding hint', async () => {
   const f = fixture({ admin: false });
   try {
     f.card.selectedDevice = f.card.devices[1]; f.card._doRender();
@@ -106,6 +124,7 @@ test('administrator keeps Show hidden, Hide device and the shared hint', () => {
     assert.ok(f.root.querySelector('#showHidden'));
     f.card.selectedDevice = f.card.devices[1]; f.card._doRender();
     assert.ok(f.root.querySelector('#hideDevice'));
+    assert.equal(f.root.querySelector('#hideDeviceLocked'), null);
     assert.match(f.root.querySelector('.hidden-hint').textContent, /wszystkich użytkowników/);
   } finally { f.close(); }
 });

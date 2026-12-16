@@ -67,7 +67,9 @@ and un-hide such devices; other users cannot request hidden devices. Hiding does
 not change scans: a hidden device is still probed by an explicit scan and still
 appears in the administrator-only saved scan comparison. Hiding is an
 administrator choice: users who are not administrators see the shared view,
-without **Show hidden** or **Hide device**. Hidden choices made in an administrator's browser by 5.3.0 or earlier move into
+without **Show hidden**; in the device details **Hide device** is greyed out
+with the note "Only an administrator can hide devices." After hiding a device
+an administrator can press **Undo** for 30 seconds. Hidden choices made in an administrator's browser by 5.3.0 or earlier move into
 Home Assistant the first time that administrator opens the card. Category
 choices remain stored in the browser.
 
@@ -76,7 +78,10 @@ Home Assistant i ukryte dla wszystkich użytkowników i przeglądarek: integracj
 pomija je na liście urządzeń i w czujnikach liczby urządzeń. Administrator widzi
 je po zaznaczeniu **Pokaż ukryte**. Ukrycie nie zmienia skanowania ani historii
 skanów. Ukrywanie jest decyzją administratora: użytkownik bez uprawnień
-administratora widzi wspólny widok, bez **Pokaż ukryte** i **Ukryj urządzenie**.
+administratora widzi wspólny widok bez **Pokaż ukryte**, a w szczegółach
+urządzenia wyszarzony przycisk **Ukryj urządzenie** z informacją „Tylko
+administrator może ukrywać urządzenia.”. Po ukryciu urządzenia administrator
+może przez 30 sekund nacisnąć **Cofnij**.
 
 ## Screenshots
 
