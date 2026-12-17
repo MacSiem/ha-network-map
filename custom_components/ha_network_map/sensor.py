@@ -6,6 +6,7 @@ from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, Se
 
 from .const import DATA_SCANNER, DOMAIN
 from .native import NetworkMapNativeEntity
+from .repairs import current_scan_issue
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
@@ -97,3 +98,14 @@ class NetworkMapLastScanSensor(NetworkMapScanResultSensor):
 
     def _live_value(self, status):
         return datetime.fromtimestamp(status["last_scan_finished_at"], timezone.utc)
+
+    @property
+    def extra_state_attributes(self):
+        # 5.4.3: the last scan time alone would look like a healthy scan while
+        # Repairs reports that scans cannot reach the network. The open issue
+        # (scan_blocked / no_network) rides along, so the small card sizes and
+        # automations see it too. Read from the issue registry, like Repairs.
+        attributes = super().extra_state_attributes
+        if attributes is None and (issue := current_scan_issue(self.hass)) is not None:
+            return {"scan_issue": issue}
+        return attributes

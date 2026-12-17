@@ -73,6 +73,13 @@
             "state": {
               "not_scanned": "Brak skanu — uruchom skanowanie"
             }
+          },
+          "scan_issue": {
+            "name": "Problem ze skanowaniem",
+            "state": {
+              "scan_blocked": "Połączenia są blokowane",
+              "no_network": "Brak trasy do sieci"
+            }
           }
         }
       }

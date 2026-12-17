@@ -51,6 +51,15 @@ def _stub_homeassistant():
     entity_module.DeviceInfo = lambda **kwargs: kwargs
     entity_module.EntityCategory = types.SimpleNamespace(CONFIG="config", DIAGNOSTIC="diagnostic")
 
+    # sensor.py reads the open Repairs issue (5.4.3); none is open here unless set.
+    core = types.ModuleType("homeassistant.core")
+    core.HomeAssistant = object
+    issue_registry = types.ModuleType("homeassistant.helpers.issue_registry")
+    issue_registry.OPEN = set()
+    issue_registry.async_get = lambda hass: types.SimpleNamespace(
+        async_get_issue=lambda domain, issue: issue if (domain, issue) in issue_registry.OPEN else None)
+    issue_registry.IssueSeverity = types.SimpleNamespace(ERROR="error")
+    helpers.issue_registry = issue_registry
     ha.components = components
     ha.helpers = helpers
     components.sensor = sensor
@@ -66,6 +75,8 @@ def _stub_homeassistant():
         "homeassistant.helpers": helpers,
         "homeassistant.helpers.entity": entity_module,
         "homeassistant.exceptions": exceptions,
+        "homeassistant.core": core,
+        "homeassistant.helpers.issue_registry": issue_registry,
     })
 
 
@@ -134,6 +145,13 @@ class NativeObservabilityEntitiesTests(unittest.TestCase):
         scanner.status.update(device_count=4, reachable=3, unreachable=1, last_scan_finished_at=1)
         self.assertEqual([entity.native_value for entity in entities[:3]], [4, 3, 1])
         self.assertEqual([entity.extra_state_attributes for entity in entities], [None] * 4)
+        # 5.4.3: an open Repairs issue rides on the last scan sensor only.
+        registry = sys.modules["homeassistant.helpers.issue_registry"]
+        registry.OPEN.add((const.DOMAIN, "no_network"))
+        try:
+            self.assertEqual([entity.extra_state_attributes for entity in entities], [None, None, None, {"scan_issue": "no_network"}])
+        finally:
+            registry.OPEN.clear()
         self.assertEqual(entities[3].native_value.isoformat(), "1970-01-01T00:00:01+00:00")
         self.assertEqual({entity._attr_unique_id for entity in entities}, {
             "entry-id_devices", "entry-id_online", "entry-id_offline", "entry-id_last_successful_scan",

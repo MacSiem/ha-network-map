@@ -127,7 +127,10 @@ async def test_card_reads_the_same_problem_repairs_shows(hass, hass_ws_client) -
     await _scan_with(hass, "no_route")
     assert ir.async_get(hass).async_get_issue(DOMAIN, "no_network") is not None
     assert (await listed(2))["scan_issue"] == "no_network"
+    # The small card sizes read the same problem from the last scan sensor.
+    assert hass.states.get("sensor.network_map_last_successful_scan").attributes["scan_issue"] == "no_network"
     await _scan_with(hass, "blocked")
     assert (await listed(3))["scan_issue"] == "scan_blocked"
     await _scan_with(hass, "down")
     assert (await listed(4))["scan_issue"] is None
+    assert "scan_issue" not in hass.states.get("sensor.network_map_last_successful_scan").attributes

@@ -73,6 +73,13 @@
             "state": {
               "not_scanned": "No scan yet — run a scan"
             }
+          },
+          "scan_issue": {
+            "name": "Scan problem",
+            "state": {
+              "scan_blocked": "Connections are blocked",
+              "no_network": "No route to your network"
+            }
           }
         }
       }

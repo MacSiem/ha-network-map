@@ -1708,8 +1708,14 @@ function nmSummary(hass, config = {}, local = {}) {
   const newCount = newDevice?.state === 'on' ? Math.max(1, Number.isSafeInteger(newDevice.attributes?.new_devices) ? newDevice.attributes.new_devices : 1) : 0;
   const unidentified = Number.isSafeInteger(newDevice?.attributes?.unidentified_devices) ? newDevice.attributes.unidentified_devices : 0;
   const since = nmSince(state('last_successful_scan')?.state, language);
+  // 5.4.3: the problem Repairs reports (the attribute comes from the same
+  // issue registry). A recent scan time must not read as a healthy scan.
+  const issueKey = state('last_successful_scan')?.attributes?.scan_issue;
+  const issue = issueKey === 'no_network' ? (pl ? 'Nie można skanować: brak trasy do sieci' : 'Cannot scan: no route to your network')
+    : issueKey === 'scan_blocked' ? (pl ? 'Nie można skanować: połączenia są blokowane' : 'Cannot scan: connections are blocked') : '';
   const parts = [];
   if (local.error) parts.push(pl ? 'Skanowanie nie powiodło się' : 'Scan failed');
+  if (issue && !scanning) parts.push(issue);
   if (newCount) parts.push(`${newCount} ${nmPlural(pl, newCount, pl ? { one: 'nowe', few: 'nowe', many: 'nowych' } : { one: 'new', other: 'new' })}`);
   if (unidentified) parts.push(`${unidentified} ${nmPlural(pl, unidentified, pl ? { one: 'nieznane', few: 'nieznane', many: 'nieznanych' } : { one: 'unknown', other: 'unknown' })}`);
   let value;
@@ -1724,8 +1730,8 @@ function nmSummary(hass, config = {}, local = {}) {
     if (!scanning && total !== null && online !== null && total !== online) parts.push(pl ? `${total} łącznie` : `${total} total`);
     if (since) parts.push(pl ? `skan ${since}` : `scanned ${since}`);
   }
-  const warn = newCount > 0 || unidentified > 0;
-  return { icon: warn ? 'mdi:lan-pending' : scanning ? 'mdi:radar' : 'mdi:lan', name, value, secondary: parts.join(' · '),
+  const warn = newCount > 0 || unidentified > 0 || (!!issue && !scanning);
+  return { icon: issue && !scanning ? 'mdi:lan-disconnect' : warn ? 'mdi:lan-pending' : scanning ? 'mdi:radar' : 'mdi:lan', name, value, secondary: parts.join(' · '),
     state: local.error ? 'error' : warn ? 'warn' : total === null ? 'idle' : 'ok', actions };
 }
 // Consumer styles for the small sizes: state tint like the owner's dashboard buttons.

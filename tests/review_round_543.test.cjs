@@ -183,3 +183,49 @@ test('disabled buttons look disabled and do not light up on hover; the pager wra
 test('the card name cut off in button and tile sizes carries the full name as a title', () => {
   assert.match(SOURCE, /<span class="hat-l-name" title="\$\{esc\(name\)\}">/);
 });
+
+// Coordinator follow-up: the button and tile sizes read only entities. With an
+// open no_network / scan_blocked issue they showed a green "ok" state and
+// "scanned 5 min ago", which reads as a healthy scan.
+async function smallCard(language, states, variant = 'tile') {
+  const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(r => setTimeout(r, 0)); };
+  const dom = new JSDOM('', { runScripts: 'dangerously', pretendToBeVisual: true, url: 'http://localhost/' });
+  dom.window.eval(SOURCE);
+  const card = dom.window.document.createElement('ha-network-map');
+  card.setConfig({ show_support: false, variant });
+  dom.window.document.body.append(card);
+  card.hass = { language, user: { id: 'u', is_admin: false, is_active: true }, states, config: { time_zone: 'UTC' },
+    connection: { connected: true, subscribeEvents: async () => () => {}, addEventListener() {}, removeEventListener() {} }, callWS: async () => [] };
+  await settle();
+  const root = card.shadowRoot;
+  const result = { state: root.querySelector('.hat-l')?.dataset.state, value: root.querySelector('.hat-l-value')?.textContent,
+    secondary: root.querySelector('.hat-l-secondary')?.textContent || '' };
+  dom.window.close();
+  return result;
+}
+
+const scannedStates = issue => ({
+  'sensor.network_map_devices': { state: '7', attributes: {} },
+  'sensor.network_map_online': { state: '0', attributes: {} },
+  'sensor.network_map_last_successful_scan': { state: new Date(Date.now() - 5 * 60000).toISOString(), attributes: issue ? { scan_issue: issue } : {} },
+  'binary_sensor.network_map_new_device_detected': { state: 'off', attributes: { detection: 'compared', new_devices: 0 } },
+});
+
+for (const [language, issue, text] of [
+  ['pl', 'no_network', 'Nie można skanować: brak trasy do sieci'], ['en', 'no_network', 'Cannot scan: no route to your network'],
+  ['pl', 'scan_blocked', 'Nie można skanować: połączenia są blokowane'], ['en', 'scan_blocked', 'Cannot scan: connections are blocked'],
+]) {
+  test(`button and tile sizes warn about the Repairs problem instead of a healthy fresh scan (${language}, ${issue})`, async () => {
+    for (const variant of ['tile', 'button']) {
+      const s = await smallCard(language, scannedStates(issue), variant);
+      assert.equal(s.state, 'warn', `${variant}: ${JSON.stringify(s)}`);
+      if (variant === 'tile') {
+        assert.ok(s.secondary.includes(text), s.secondary);
+        assert.ok(!/skan \d|scanned \d/.test(s.secondary), 'no fresh-scan line next to the problem');
+      }
+    }
+    const healthy = await smallCard(language, scannedStates(null));
+    assert.equal(healthy.state, 'ok');
+    assert.ok(!healthy.secondary.includes(text));
+  });
+}

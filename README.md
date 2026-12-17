@@ -247,7 +247,10 @@ without an address are not counted. After a Home Assistant restart the four
 sensors show the last completed scan again (restored by Home Assistant, counts
 and the time only) until the next scan replaces them; they are unknown only if
 no scan has ever completed; an unknown sensor then has the attribute
-`scan_state: not_scanned`, shown as "No scan yet — run a scan". **New device
+`scan_state: not_scanned`, shown as "No scan yet — run a scan". While Repairs
+reports that scans cannot reach the network, **Last successful scan** has the
+attribute `scan_issue` (`no_network` or `scan_blocked`) and the button and tile
+sizes of the card show the problem instead of the scan time. **New device
 detected** is on when the last completed scan proved a newly seen device and
 stays on until the next scan. The first full scan (or the first one after the
 scan settings changed) becomes the starting point: nothing in it is new, so the
@@ -292,7 +295,10 @@ offline oraz czasu ostatniego udanego skanowania. Do pierwszego ukończonego
 skanowania wartości są nieznane; po restarcie Home Assistant pokazują wynik
 ostatniego ukończonego skanu (same liczby i czas) do następnego skanu.
 Nieznany sensor ma wtedy atrybut `scan_state: not_scanned` („Brak skanu —
-uruchom skanowanie”). **Wykryto nowe urządzenie** jest włączony, gdy
+uruchom skanowanie”). Gdy w Problemach jest zgłoszenie, że skan nie dociera
+do sieci, sensor **Ostatni udany skan** ma atrybut `scan_issue` (`no_network`
+albo `scan_blocked`), a przycisk i kafelek karty pokazują ten problem zamiast
+czasu skanu. **Wykryto nowe urządzenie** jest włączony, gdy
 ostatni skan potwierdził nowe urządzenie (atrybuty nie zawierają danych
 urządzeń). Pierwszy pełny skan staje się punktem odniesienia: nic w nim nie jest
 nowe, więc sensor jest wyłączony. Nieznany jest tylko przed pierwszym pełnym
