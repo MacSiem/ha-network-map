@@ -39,9 +39,9 @@ function createUiV3({ language = 'en' } = {}) {
   return { status, statusHtml, css };
 }
 // END canonical W4 factory
-// Provenance: ha-tools-shared shared/ha-tools-card-layout.js 1.0.2 SHA256 c07a9f86e252cf52b2db4351a848085349e0e176f2e0cea04051504a4a7039a0
+// Provenance: ha-tools-shared shared/ha-tools-card-layout.js 1.0.3 SHA256 45e4c96468c05c4225e7baae58ec27b3c5b5a34ce98ee563c569f4849acfed14
 // HA_CARD_LAYOUT_START
-// HA Tools card layout DB1 1.0.2 (ha-tools-shared shared/ha-tools-card-layout.js):
+// HA Tools card layout DB1 1.0.3 (ha-tools-shared shared/ha-tools-card-layout.js):
 // variants, sections grid, appearance, tap/hold/double actions, small-card
 // summary rendering, full-card dialog, ha-form editor schema and guarded
 // registration. Vendored inside each consumer's closure, never a window API.
@@ -62,7 +62,9 @@ function createUiV3({ language = 'en' } = {}) {
 //   rendering and SPEC.fullGrid: existing YAML must render exactly as before.
 //   Persist the raw config; the normalized object is runtime-only.
 function createCardLayoutV1() {
-  const VERSION = '1.0.2';
+  // Not named VERSION: frontend publish checks take a plugin's own version from
+  // a version constant of that name in the asset, and this module is vendored into plugins.
+  const LAYOUT_VERSION = '1.0.3';
   const VARIANTS = ['button', 'tile', 'compact', 'full'];
   const TAP_KINDS = ['full', 'more-info', 'navigate'];
   const GESTURE_KINDS = ['none', 'full', 'more-info', 'navigate'];
@@ -629,7 +631,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const line = showState && (s.value || s.secondary) ? `<span class="hat-l-line">${s.value ? `<span class="hat-l-value">${esc(s.value)}</span>` : ''}${s.secondary && variant !== 'compact' ? `<span class="hat-l-secondary">${esc(s.secondary)}</span>` : ''}</span>` : '';
     const main = `<div class="hat-l-main" role="button" tabindex="0" data-hat-open data-hat-name="${esc(dialogName)}" aria-label="${esc(spoken || name || icon)}">`
       + (showIcon ? `<span class="hat-l-icon" aria-hidden="true"><ha-icon icon="${esc(icon)}"></ha-icon></span>` : '')
-      + `<span class="hat-l-text">${showName && name ? `<span class="hat-l-name">${esc(name)}</span>` : ''}${line}</span></div>`;
+      + `<span class="hat-l-text">${showName && name ? `<span class="hat-l-name" title="${esc(name)}">${esc(name)}</span>` : ''}${line}</span></div>`;
     const summaryRow = variant === 'compact' && showState && s.secondary ? `<div class="hat-l-summary">${esc(s.secondary)}</div>` : '';
     const buttons = actions.length ? `<div class="hat-l-actions">${actions.map(a => `<button type="button" data-hat-action="${esc(a.id)}" aria-label="${esc(a.label)}"${variant === 'button' ? ` title="${esc(a.label)}"` : ''}${a.disabled ? ' disabled' : ''}>${a.icon ? `<ha-icon icon="${esc(a.icon)}" aria-hidden="true"></ha-icon>` : ''}<span class="hat-l-action-label">${esc(a.label)}</span></button>`).join('')}</div>` : '';
     return `<div class="hat-l" data-variant="${variant}" data-appearance="${esc(APPEARANCES.includes(n.appearance) ? n.appearance : 'card')}" data-state="${s.state}"${style ? ` style="${esc(style)}"` : ''}>${main}${summaryRow}${buttons}</div>`;
@@ -761,7 +763,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
   }
 
   return {
-    VERSION, VARIANTS, METRICS, BUTTON_METRICS:copy(BUTTON), GRID:copy(GRID), DIALOG_TAG, DIALOG_REVISION, layoutCss, tileCss:layoutCss,
+    VERSION:LAYOUT_VERSION, VARIANTS, METRICS, BUTTON_METRICS:copy(BUTTON), GRID:copy(GRID), DIALOG_TAG, DIALOG_REVISION, layoutCss, tileCss:layoutCss,
     normalizeCardLayoutConfig, cardGridOptions, cardSize, estimateRows,
     tapAction, fireTapAction, bindCardActions, fullConfigFor, showTitle, displayNameFor, defineFullCardDialog, openFullCardDialog, tabbableElements, tabTrapTarget, returnTarget,
     appearanceVars, renderSummary, renderCardSummary, tileMarkup,
@@ -1651,7 +1653,7 @@ function nmSince(timestamp, language, now = Date.now()) {
 // its language, the 12/24-hour setting (12, 24, language default or system)
 // and the local or server time zone. A moment that is not today also shows the
 // date. `options.timeZone` forces a zone (UTC evidence), `options.seconds` adds
-// seconds and milliseconds, `options.withDate` always shows the date.
+// seconds, `options.withDate` always shows the date.
 function nmTimeProfile(hass) {
   const locale = hass?.locale || {};
   const nav = typeof navigator !== 'undefined' ? navigator.language : '';
@@ -1679,7 +1681,7 @@ function nmFormatWhen(value, hass, options = {}, now = Date.now()) {
   const time = {
     hour: profile.hour12 ? 'numeric' : '2-digit', minute: '2-digit',
     hourCycle: profile.hour12 ? 'h12' : 'h23',
-    ...(options.seconds ? { second: '2-digit', fractionalSecondDigits: 3 } : {})
+    ...(options.seconds ? { second: '2-digit' } : {})
   };
   const day = { year: 'numeric', month: '2-digit', day: '2-digit' };
   if (!options.withDate && format(day, date) === format(day, new Date(now))) return format(time, date);
@@ -1899,6 +1901,8 @@ class HaNetworkMap extends HTMLElement {
         newDeviceTitle: 'New device on the network', newDevicesTitle: 'New devices on the network', markChecked: 'Mark as checked', noVendor: 'unknown vendor',
         newDevicesChecked: 'Marked as checked because you opened Network Map. The Home Assistant notification was removed.',
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
+        unnamedDevice: 'Device without a name', scanWarning: 'Warning', scanIssueNoNetwork: 'Network Map cannot scan: no route to your network.', scanIssueBlocked: 'Network Map cannot scan: connections are blocked.', scanIssueRepairs: 'Details in Settings → System → Repairs.',
+        comparisonNeedsTwo: 'Comparison needs at least two scans.', comparisonNeedsTwoHint: 'Only one scan is saved so far. The next scan can be compared with it.',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
       pl: {
@@ -1941,6 +1945,8 @@ class HaNetworkMap extends HTMLElement {
         newDeviceTitle: 'Nowe urządzenie w sieci', newDevicesTitle: 'Nowe urządzenia w sieci', markChecked: 'Oznacz jako sprawdzone', noVendor: 'nieznany producent',
         newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
+        unnamedDevice: 'Urządzenie bez nazwy', scanWarning: 'Ostrzeżenie', scanIssueNoNetwork: 'Mapa sieci nie może skanować: brak trasy do sieci.', scanIssueBlocked: 'Mapa sieci nie może skanować: połączenia są blokowane.', scanIssueRepairs: 'Szczegóły w Ustawienia → System → Problemy.',
+        comparisonNeedsTwo: 'Porównanie wymaga co najmniej dwóch skanów.', comparisonNeedsTwoHint: 'Na razie zapisany jest jeden skan. Następny skan będzie można z nim porównać.',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
       }
     };
@@ -2596,6 +2602,7 @@ class HaNetworkMap extends HTMLElement {
         const finished = res.last_scan_finished_at;
         this._serverScanAt = Number.isFinite(finished) && finished > 0 ? Math.floor(finished * 1000) : null;
         this._serverScanRead = true;
+        this._scanIssue = ['scan_blocked', 'no_network'].includes(res.scan_issue) ? res.scan_issue : null;
         if (this._serverScanAt && !(this._lastScanTime >= this._serverScanAt)) this._lastScanTime = this._serverScanAt;
         // Only an administrator's read carries the announced new devices.
         // A list marked as checked by opening the panel stays until Close.
@@ -2842,7 +2849,8 @@ class HaNetworkMap extends HTMLElement {
   _comparisonDate(value) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return String(value || '—');
-    return nmFormatWhen(date.getTime(), this._hass, { timeZone: 'UTC', seconds: true, withDate: true }) + ' UTC';
+    // 5.4.3: Home Assistant time zone and clock format, like the rest of the card.
+    return nmFormatWhen(date.getTime(), this._hass, { withDate: true });
   }
 
   _comparisonMeta(snapshot, title) {
@@ -2851,7 +2859,7 @@ class HaNetworkMap extends HTMLElement {
     const source = snapshot.source === 'ha_server_tcp' ? (pl ? 'Pomiar TCP z hosta HA' : 'TCP measurement from HA host') : snapshot.source;
     const scope = (pl ? 'Urządzenia znane HA; publiczne IP: ' : 'HA-known devices; public IPs: ') + (snapshot.scope?.include_public_ips ? (pl ? 'włączone' : 'included') : (pl ? 'pomijane' : 'excluded'));
     const pairs = [[this._t('comparisonSource'),source], [this._t('comparisonMethod'), 'TCP connect v1; ' + (snapshot.method?.ports || []).join(', ') + '; ' + snapshot.method?.timeout + ' s; ' + snapshot.method?.max_concurrent], [this._t('comparisonScope'),scope], [pl ? 'Tryb / limity' : 'Mode / limits', (snapshot.mode || '') + ' / ' + snapshot.caps?.devices + ' / ' + snapshot.caps?.optional_cache], [this._t('comparisonCoverage'),this._t(snapshot.coverage === 'full' ? 'comparisonFull' : 'comparisonPartial')], [this._t('comparisonCounts'),[snapshot.target_count,snapshot.completed_count,snapshot.discovered_count,snapshot.eligible_count].join(' / ')], [this._t('comparisonSkipped'),Object.entries(snapshot.skipped || {}).map(([key,value]) => this._comparisonReason(key) + ': ' + value).join('; ') || '0'], [this._t('comparisonUnknown'),snapshot.unknown_identity_count], [this._t('comparisonReasons'),(snapshot.reasons || []).map(r => this._comparisonReason(r)).join('; ') || '—']];
-    return `<section class="comparison-meta"><h3>${_esc(title)}</h3><p><time>${_esc(snapshot.started_at)}</time> → <time>${_esc(snapshot.finished_at)}</time> UTC</p><dl>${pairs.map(([key,value]) => `<div><dt>${_esc(key)}</dt><dd>${_esc(value)}</dd></div>`).join('')}</dl></section>`;
+    return `<section class="comparison-meta"><h3>${_esc(title)}</h3><p><time datetime="${_esc(snapshot.started_at)}">${_esc(this._comparisonDate(snapshot.started_at))}</time> → <time datetime="${_esc(snapshot.finished_at)}">${_esc(this._comparisonDate(snapshot.finished_at))}</time></p><dl>${pairs.map(([key,value]) => `<div><dt>${_esc(key)}</dt><dd>${_esc(value)}</dd></div>`).join('')}</dl></section>`;
   }
 
   _renderComparisonTab() {
@@ -2859,11 +2867,21 @@ class HaNetworkMap extends HTMLElement {
     const c = this._comparison, data = c.data;
     const ui = createUiV3({language:this._lang});
     const labels = {new:'comparisonNew',not_in_scan:'comparisonMissing',ip_changed:'comparisonIp',unchanged:'comparisonSame',unknown:'comparisonUnknownRow'};
-    const option = s => `<option value="${_esc(s.id)}">${_esc(this._comparisonDate(s.finished_at))} · ${_esc(this._t(s.coverage === 'full' ? 'comparisonFull' : 'comparisonPartial'))}</option>`;
+    // Scans finished in the same minute get seconds, so no two choices read the same.
+    const minuteLabels = c.history.map(s => this._comparisonDate(s.finished_at));
+    const when = (s, index) => minuteLabels.filter(label => label === minuteLabels[index]).length > 1
+      ? nmFormatWhen(Date.parse(s.finished_at), this._hass, { withDate: true, seconds: true }) || minuteLabels[index] : minuteLabels[index];
+    const option = (s, index) => `<option value="${_esc(s.id)}">${_esc(when(s, index))} · ${_esc(this._t(s.coverage === 'full' ? 'comparisonFull' : 'comparisonPartial'))}</option>`;
     const select = (id,title,value) => `<label for="${id}">${_esc(title)}<select id="${id}"><option value="">${_esc(title)}</option>${c.history.map(option).join('')}</select></label>`;
-    let h = `<section id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">${_esc(this._t('comparisonTab'))}</h2><div class="comparison-controls"><button id="comparison-read" ${c.state === 'loading' || this._comparisonWire ? 'disabled' : ''}>${_esc(this._t(c.state === 'loading' ? 'comparisonLoading' : 'comparisonRead'))}</button>${c.history.length ? select('comparison-before',this._t('comparisonBefore'),c.before) + select('comparison-after',this._t('comparisonAfter'),c.after) : ''}</div><div aria-live="polite">${ui.statusHtml(c.state === 'loading' ? 'not_checked' : c.state)}${c.error ? '<p>' + _esc(this._comparisonReason(c.error)) + '</p>' : ''}</div><p>${_esc(this._t('comparisonAbsence'))}</p>`;
+    // 5.4.3: fewer than two saved scans is an empty state, never one scan
+    // offered (or compared) against itself.
+    const needsTwo = c.historyLoaded && c.history.length < 2 && c.state !== 'error' && c.state !== 'loading';
+    const status = needsTwo
+      ? `<div class="comparison-empty" data-comparison-empty><p><strong>${_esc(this._t('comparisonNeedsTwo'))}</strong></p>${c.history.length === 1 ? `<p>${_esc(this._t('comparisonNeedsTwoHint'))}</p>` : ''}</div>`
+      : `${ui.statusHtml(c.state === 'loading' ? 'not_checked' : c.state)}${c.error ? '<p>' + _esc(this._comparisonReason(c.error)) + '</p>' : ''}`;
+    let h = `<section id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">${_esc(this._t('comparisonTab'))}</h2><div class="comparison-controls"><button type="button" id="comparison-read" ${c.state === 'loading' || this._comparisonWire ? 'disabled' : ''}>${_esc(this._t(c.state === 'loading' ? 'comparisonLoading' : 'comparisonRead'))}</button>${c.history.length >= 2 ? select('comparison-before',this._t('comparisonBefore'),c.before) + select('comparison-after',this._t('comparisonAfter'),c.after) : ''}</div><div aria-live="polite">${status}</div>${needsTwo ? '' : `<p>${_esc(this._t('comparisonAbsence'))}</p>`}`;
     if (c.historyStatus) h += `<p>${_esc(this._t('comparisonStatus'))}: ${_esc({ready:this._lang === 'pl' ? 'Gotowa' : 'Ready',empty:this._lang === 'pl' ? 'Pusta' : 'Empty',migrated:this._lang === 'pl' ? 'Odczyt po migracji w pamięci' : 'Read after in-memory migration',unavailable:this._comparisonReason('history_unavailable'),save_failed:this._lang === 'pl' ? 'Ostatni zapis nieudany' : 'Last save failed'}[c.historyStatus] || c.historyStatus)}</p>`;
-    if (!data) return h + `<p>${_esc(this._t('comparisonNoData'))}</p></section>`;
+    if (!data) return h + (needsTwo ? '' : `<p>${_esc(this._t('comparisonNoData'))}</p>`) + '</section>';
     if (data.reasons.length) h += `<p>${_esc(this._t('comparisonReasons'))}: ${_esc(data.reasons.map(r => this._comparisonReason(r)).join('; '))}</p>`;
     h += `<div class="comparison-counts">${Object.entries(data.counts).map(([key,count]) => `<span><strong>${_esc(data.comparable === true ? count : '—')}</strong>${_esc(this._t(labels[key] || key))}</span>`).join('')}</div>`;
     const pageCount = Math.max(1,Math.ceil(data.changes.length/20));
@@ -2954,7 +2972,7 @@ class HaNetworkMap extends HTMLElement {
         if (!dedupeKey || seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
         if (d.ip) seen.add(d.ip);
-        const name = d.name || d.ip || d.mac || 'Unknown';
+        const name = d.name || d.ip || d.mac || this._t('unnamedDevice');
         const preferenceId = this._preferenceId(d);
         const preference = this._devicePrefs[preferenceId] || {};
         // d.hidden arrives only when an administrator asked for hidden rows;
@@ -2984,6 +3002,10 @@ class HaNetworkMap extends HTMLElement {
           hidden,
           binding: this._bindings[preferenceId] || null
         });
+        // 5.4.3: one HA entity per device for the column, the counter and the
+        // details: a manual link wins, otherwise the integration's own entity.
+        const row = this.devices[this.devices.length - 1];
+        row.haEntity = row.binding || row.entity_id || null;
       }
     }
 
@@ -3047,6 +3069,14 @@ class HaNetworkMap extends HTMLElement {
     const action = this._scanAction?.state || 'not_checked';
     // Without an outcome from this browser, show the server's last completed
     // scan instead of "Not checked" (a scan may have run from elsewhere).
+    // 5.4.3: while Repairs reports that scans cannot reach the network, the
+    // card says so too; the last successful scan is extra information only.
+    const issue = this._scanIssue;
+    if (issue && (action === 'success' || (action === 'not_checked' && this._serverScanAt))) {
+      const last = this._serverScanAt ? ' <span class="scan-last">' + _esc(this._t('lastSuccessfulScan') + ' ' + nmFormatWhen(this._serverScanAt, this._hass)) + '</span>' : '';
+      return '<span class="ht-result-state ht-result-state--unconfirmed" data-result-state="warning"><span aria-hidden="true">⚠</span> ' + _esc(this._t('scanWarning')) + '</span>'
+        + ' <span class="scan-issue" data-scan-issue="' + _esc(issue) + '">' + _esc(this._t(issue === 'scan_blocked' ? 'scanIssueBlocked' : 'scanIssueNoNetwork') + (this._canScan() ? ' ' + this._t('scanIssueRepairs') : '')) + '</span>' + last;
+    }
     if (action === 'not_checked' && this._serverScanAt) {
       const when = nmFormatWhen(this._serverScanAt, this._hass);
       return ui.statusHtml('success') + ' ' + _esc(this._t('lastSuccessfulScan') + ' ' + when);
@@ -3214,7 +3244,7 @@ class HaNetworkMap extends HTMLElement {
     const reachable = this.devices.filter(d => d.reachable === true).length;
     const unreachable = this.devices.filter(d => d.reachable === false).length;
     const unknown = total - reachable - unreachable;
-    const bound = this.devices.filter(d => d.binding).length;
+    const bound = this.devices.filter(d => d.haEntity).length;
     const cats = [...new Set(this.devices.map(d => d.category))].sort();
 
     segments.push(['stats', '<div class="stats-bar" data-nm-seg="stats">' +
@@ -3261,7 +3291,7 @@ class HaNetworkMap extends HTMLElement {
         '<td class="mn">' + _esc(d.mac || '—') + '</td>' +
         '<td>' + _esc(d.manufacturer || '—') + '</td>' +
         '<td style="text-align:center">' + dot + '</td>' +
-        '<td><small>' + _esc(d.binding ? d.binding : '—') + '</small></td>' +
+        '<td><small>' + _esc(d.haEntity || '—') + '</small></td>' +
         '</tr>';
     });
 
@@ -3347,14 +3377,15 @@ class HaNetworkMap extends HTMLElement {
       [this._t('macAddress'), _esc(d.mac || '—')]
     ];
     if (d.manufacturer) rows.push([this._t('manufacturer'), _esc(d.manufacturer + (d.model ? ' ' + d.model : ''))]);
-    if (d.entity_id) rows.push([this._t('entity'), _esc(d.entity_id)]);
+    if (d.haEntity) rows.push([this._t('entity'), _esc(d.haEntity)]);
 
     const rh = rows.map(r => '<div class="dr"><span class="dl">' + r[0] + '</span><span class="dv">' + r[1] + '</span></div>').join('');
     const bindHtml = d.reachable ? '<button class="rb" id="bindBtn" data-ip="' + _esc(d.ip || d.name) + '">🔗 ' + this._t('bind') + '</button>' : '';
     const categories = ['Phone', 'Tablet', 'Computer', 'Router', 'Camera', 'Smart Home', 'Media', 'Other'];
     const categorySelect = '<label>' + this._t('category') + ' <select id="deviceCategory">' + categories.map(c => '<option value="' + _esc(c) + '"' + (d.category === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('') + '</select></label>';
-    const links = (d.device_id ? '<a href="/config/devices/device/' + encodeURIComponent(d.device_id) + '">' + this._t('openDevice') + '</a> ' : '') +
-      (d.entity_id ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.entity_id) + '">' + this._t('openEntity') + '</button>' : '');
+    // Device pages under /config open only for administrators (5.4.3).
+    const links = (d.device_id && this._canScan() ? '<a href="/config/devices/device/' + encodeURIComponent(d.device_id) + '">' + this._t('openDevice') + '</a> ' : '') +
+      (d.haEntity ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.haEntity) + '">' + this._t('openEntity') + '</button>' : '');
     // Hiding is saved in Home Assistant for all users, so only an administrator
     // gets the button; other users see the shared view (5.4.2).
     // 5.4.3: other users see the control greyed out with the reason.
@@ -4094,7 +4125,7 @@ class HaNetworkMap extends HTMLElement {
     'border-radius: var(--bento-radius-xs); padding: 4px 10px; cursor: pointer; ' +
     'color: var(--bento-text-secondary); font-size: 12px; }' +
     '.dc:hover { background: var(--bento-error-light); color: var(--bento-error); }' +
-    '.pg { display: flex; justify-content: center; align-items: center; gap: 8px; ' +
+    '.pg { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; ' +
     'margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--bento-border); }' +
     '.pb { padding: 6px 12px; border: 1.5px solid var(--bento-border); ' +
     'background: var(--bento-card); color: var(--bento-text); border-radius: var(--bento-radius-xs); ' +
@@ -4123,7 +4154,8 @@ class HaNetworkMap extends HTMLElement {
     '.rb { padding: 6px 14px; border: 1.5px solid var(--bento-border); ' +
     'border-radius: var(--bento-radius-xs); background: var(--bento-card); ' +
     'color: var(--bento-text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; }' +
-    '.rb:hover { background: var(--bento-primary); color: #fff; border-color: var(--bento-primary); }' +
+    '.rb:hover:not(:disabled) { background: var(--bento-primary); color: #fff; border-color: var(--bento-primary); }' +
+    '.rb:disabled { opacity: .5; cursor: not-allowed; }' +
     '::-webkit-scrollbar { width: 6px; }' +
     '::-webkit-scrollbar-thumb { background: var(--bento-border); border-radius: 3px; }' +
     '@media (max-width: 600px) {' + NARROW_RULES + '}' +

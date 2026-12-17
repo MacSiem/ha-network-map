@@ -190,7 +190,8 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
     def _handler(self, name, **namespace):
         base = {"_LOGGER": Mock(), "DOMAIN": const.DOMAIN, "DATA_HIDDEN": const.DATA_HIDDEN,
                 "DATA_SCANNER": const.DATA_SCANNER, "DATA_NOTIFIER": const.DATA_NOTIFIER,
-                "_refresh_interval": lambda hass: 30, "_notifier": lambda hass: None}
+                "_refresh_interval": lambda hass: 30, "_notifier": lambda hass: None,
+                "_scan_issue": lambda hass: None}
         base.update(namespace)
         return _source_function(self.SOURCE, name, base)
 
@@ -211,7 +212,7 @@ class WebsocketHiddenTests(unittest.IsolatedAsyncioTestCase):
                 connection.send_result.assert_not_called()
             else:
                 connection.send_result.assert_called_once_with(
-                    1, {"devices": [], "refresh_interval": 30, "last_scan_finished_at": 1764930600.0}
+                    1, {"devices": [], "refresh_interval": 30, "last_scan_finished_at": 1764930600.0, "scan_issue": None}
                 )
         self.assertEqual(calls, [{"include_non_network": False, "include_hidden": True}])
 

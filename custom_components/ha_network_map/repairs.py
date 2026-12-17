@@ -53,6 +53,18 @@ def async_update_scan_issues(hass: HomeAssistant, outcomes: dict[str, int]) -> s
     return verdict
 
 
+def current_scan_issue(hass: HomeAssistant) -> str | None:
+    """The open Repairs issue of this integration, read from the issue registry.
+
+    The card shows the same problem Repairs shows (5.4.3): one source of truth.
+    """
+    registry = ir.async_get(hass)
+    for issue in ISSUES:
+        if registry.async_get_issue(DOMAIN, issue) is not None:
+            return issue
+    return None
+
+
 def async_delete_scan_issues(hass: HomeAssistant) -> None:
     for issue in ISSUES:
         ir.async_delete_issue(hass, DOMAIN, issue)

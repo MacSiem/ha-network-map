@@ -110,3 +110,24 @@ async def test_issue_texts_exist_in_both_languages() -> None:
         assert set(issues) == {"scan_blocked", "no_network"}
         for issue in issues.values():
             assert issue["title"] and "{count}" in issue["description"]
+
+
+async def test_card_reads_the_same_problem_repairs_shows(hass, hass_ws_client) -> None:
+    """5.4.3 kit: the card said "Success" while Repairs reported no_network."""
+    await _setup(hass)
+    client = await hass_ws_client(hass)
+
+    async def listed(msg_id):
+        await client.send_json({"id": msg_id, "type": "ha_network_map/list_devices"})
+        reply = await client.receive_json()
+        assert reply["success"] is True
+        return reply["result"]
+
+    assert (await listed(1))["scan_issue"] is None
+    await _scan_with(hass, "no_route")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "no_network") is not None
+    assert (await listed(2))["scan_issue"] == "no_network"
+    await _scan_with(hass, "blocked")
+    assert (await listed(3))["scan_issue"] == "scan_blocked"
+    await _scan_with(hass, "down")
+    assert (await listed(4))["scan_issue"] is None

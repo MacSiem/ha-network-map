@@ -36,6 +36,7 @@ from .const import (
     DOMAIN,
 )
 from .hidden_devices import MAX_DEVICE_ID_LENGTH
+from .repairs import current_scan_issue
 from .notifications import available_notify_services, notification_settings, validate_notification_settings
 from .scanner import NetworkScanner
 
@@ -65,6 +66,11 @@ def _notifier(hass: HomeAssistant):
 def _entry(hass: HomeAssistant):
     entries = hass.config_entries.async_entries(DOMAIN)
     return entries[0] if entries else None
+
+
+def _scan_issue(hass: HomeAssistant) -> str | None:
+    """The open Repairs issue (scan_blocked / no_network), or None."""
+    return current_scan_issue(hass)
 
 
 def _refresh_interval(hass: HomeAssistant) -> int:
@@ -108,6 +114,9 @@ async def _ws_list(
         "devices": devices,
         "refresh_interval": _refresh_interval(hass),
         "last_scan_finished_at": scanner.last_scan_finished_at,
+        # The problem Repairs reports right now, so the card does not call a
+        # scan that reached no device a plain success (5.4.3).
+        "scan_issue": _scan_issue(hass),
     }
     # Announced new devices not checked yet: administrators only (5.4.3).
     if (notifier := _notifier(hass)) is not None and connection.user.is_admin:

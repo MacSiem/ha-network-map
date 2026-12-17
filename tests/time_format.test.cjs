@@ -115,13 +115,17 @@ test('the last successful scan line follows the same profile', () => {
   } finally { dom.window.close(); }
 });
 
-test('comparison dates keep UTC evidence and follow the 12/24-hour setting', () => {
+test('comparison dates use the Home Assistant time zone and clock, without UTC or milliseconds (5.4.3)', () => {
+  // 21b2a81 showed "6 gru 2026, 22:23:39,125 UTC" while the rest of the card used the HA zone.
   const at = '2026-12-06T22:23:39.125Z';
   const pl = fixture({ language: 'pl', time_format: '24', time_zone: 'local' });
   const en = fixture({ language: 'en', time_format: '12', time_zone: 'local' });
+  const server = fixture({ language: 'en', time_format: '12', time_zone: 'server' });
   try {
-    assert.equal(pl.card._comparisonDate(at), '6 gru 2026, 22:23:39,125 UTC');
-    assert.match(en.card._comparisonDate(at), /^Dec 6, 2026, 10:23:39\.125\sPM UTC$/u);
+    assert.equal(pl.card._comparisonDate(at), '6 gru 2026, 23:23');
+    assert.match(en.card._comparisonDate(at), /^Dec 6, 2026, 11:23\sPM$/u);
+    assert.match(en.card._comparisonDate('2026-12-06T08:05:00Z'), /^Dec 6, 2026, 9:05\sAM$/u, '12-hour clock without a leading zero');
+    assert.match(server.card._comparisonDate(at), /^Dec 6, 2026, 5:23\sPM$/u, 'server zone (America/New_York)');
     assert.equal(pl.card._comparisonDate('not a date'), 'not a date');
-  } finally { pl.dom.window.close(); en.dom.window.close(); }
+  } finally { pl.dom.window.close(); en.dom.window.close(); server.dom.window.close(); }
 });
