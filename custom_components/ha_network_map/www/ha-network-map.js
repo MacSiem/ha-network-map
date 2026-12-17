@@ -3307,7 +3307,7 @@ class HaNetworkMap extends HTMLElement {
         '<td class="mn">' + _esc(d.mac || '—') + '</td>' +
         '<td>' + _esc(d.manufacturer || '—') + '</td>' +
         '<td style="text-align:center">' + dot + '</td>' +
-        '<td><small>' + _esc(d.haEntity || '—') + '</small></td>' +
+        '<td class="ent"><small>' + _esc(d.haEntity || '—') + '</small></td>' +
         '</tr>';
     });
 
@@ -4038,6 +4038,12 @@ class HaNetworkMap extends HTMLElement {
     '  .card-header { font-size: 16px; }' +
     '  .toolbar { flex-direction: column; }' +
     '  .si { min-width: 0; }';
+    const MEDIUM_RULES =
+    '  table { min-width: 0; }' +
+    '  th, td { padding: 8px; }' +
+    '  th, th button { white-space: normal !important; overflow-wrap: break-word; }' +
+    '  td.mn { white-space: nowrap; }' +
+    '  td.ent { overflow-wrap: anywhere; }';
     return '<style>' + HA_NETWORK_MAP_BENTO_CSS + '\n' + createUiV3({language:this._lang}).css + `
 #comparison { min-width:0;overflow-wrap:break-word; }
 /* Narrow cards: status pills never wrap; prose breaks only between words when possible. */
@@ -4178,6 +4184,12 @@ class HaNetworkMap extends HTMLElement {
     '::-webkit-scrollbar { width: 6px; }' +
     '::-webkit-scrollbar-thumb { background: var(--bento-border); border-radius: 3px; }' +
     '@media (max-width: 600px) {' + NARROW_RULES + '}' +
+    // 5.4.3: a mid-width card (roughly 600–1100 px: a tablet, or a desktop panel
+    // with the sidebar) fits the table without a side scroll: headers and
+    // long values wrap, then MAC and manufacturer (also in the details) hide.
+    '@container nm-card (max-width: 1100px) {' + MEDIUM_RULES + '}' +
+    '@container nm-card (max-width: 900px) { th:nth-child(4), td:nth-child(4) { display: none; } }' +
+    '@container nm-card (max-width: 760px) { th:nth-child(5), td:nth-child(5) { display: none; } }' +
     '@container nm-card (max-width: 600px) {' + NARROW_RULES + '}' +
     _FAMILY_CONTROL_CSS + _FAMILY_RECORD_CSS + '</style>';
   }

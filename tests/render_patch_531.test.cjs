@@ -188,7 +188,8 @@ test('narrow layout keeps prose wrapping between words and status pills on one l
     const card = dom.window.document.createElement('ha-network-map');
     const css = card._css();
     const anywhere = css.match(/[^{}]*\{[^}]*overflow-wrap:\s*anywhere[^}]*\}/g) || [];
-    assert.deepEqual(anywhere.map(rule => rule.trim().split('{')[0].trim()), ['.comparison-records .mn'], 'Only code-like values may break anywhere');
+    // 5.4.3: entity IDs in the device table (td.ent) are code-like too.
+    assert.deepEqual(anywhere.map(rule => rule.trim().split('{')[0].trim()), ['.comparison-records .mn', 'td.ent'], 'Only code-like values may break anywhere');
     assert.match(css, /\.ht-result-state \{ white-space:nowrap;flex:0 0 auto; \}/);
     assert.match(css, /container:nm-card \/ inline-size/);
     assert.match(css, /@container nm-card \(max-width: 600px\) \{\s*\.stats-bar/);

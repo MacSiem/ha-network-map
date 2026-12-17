@@ -1,0 +1,57 @@
+// 5.4.3 kit (768 px panel): the device table header ran 27–50 px past a
+// 726 px card and scrolled sideways. Between roughly 600 and 1100 px the
+// table now fits: headers and names wrap, entity IDs break, IP and MAC stay whole, and
+// MAC (≤900 px) then manufacturer (≤760 px) hide; both stay in the details.
+// Measured in real Chrome at card widths 560–1024 (PL/EN, long names and
+// entity IDs); jsdom has no layout, so this test pins the rules themselves.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { JSDOM } = require('jsdom');
+
+const SOURCE = readFileSync(join(__dirname, '..', 'custom_components/ha_network_map/www/ha-network-map.js'), 'utf8');
+
+function css() {
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(SOURCE);
+    const card = dom.window.document.createElement('ha-network-map');
+    card.setConfig({ show_support: false });
+    return card._css();
+  } finally { dom.window.close(); }
+}
+
+const block = (text, query) => {
+  const start = text.indexOf('@container nm-card (' + query + ') {');
+  assert.ok(start >= 0, 'missing @container nm-card (' + query + ')');
+  let depth = 0, i = text.indexOf('{', start);
+  for (; i < text.length; i += 1) { if (text[i] === '{') depth += 1; else if (text[i] === '}' && --depth === 0) break; }
+  return text.slice(start, i + 1);
+};
+
+test('mid-width cards let the table shrink: no 600 px minimum, wrapping headers and values', () => {
+  const medium = block(css(), 'max-width: 1100px');
+  assert.match(medium, /table \{ min-width: 0; \}/);
+  assert.match(medium, /th, th button \{ white-space: normal !important;/);
+  assert.match(medium, /td\.ent \{ overflow-wrap: anywhere; \}/, 'entity IDs (code-like) may break anywhere');
+  assert.match(medium, /td\.mn \{ white-space: nowrap; \}/, 'IP and MAC never break inside');
+});
+
+test('lower-priority columns hide in order: MAC, then manufacturer; name, IP, status and entity stay', () => {
+  const text = css();
+  assert.match(block(text, 'max-width: 900px'), /th:nth-child\(4\), td:nth-child\(4\) \{ display: none; \}/);
+  assert.match(block(text, 'max-width: 760px'), /th:nth-child\(5\), td:nth-child\(5\) \{ display: none; \}/);
+  const dom = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost/' });
+  try {
+    dom.window.eval(SOURCE);
+    const card = dom.window.document.createElement('ha-network-map');
+    card.setConfig({ show_support: false }); dom.window.document.body.append(card);
+    card._hass = { language: 'en', user: { id: 'u', is_admin: true }, connection: { connected: true }, states: {}, callWS: async () => [] };
+    card._lang = 'en';
+    card._integrationDevices = [{ key: 'k', device_id: 'd', name: 'A', ip: '192.0.2.1', mac: '02:00:00:00:00:01', manufacturer: 'M', reachable: true, entity_ids: [] }];
+    card._buildDeviceList(); card._doRender();
+    const headers = [...card.shadowRoot.querySelectorAll('table[data-device-records] th')].map(th => th.textContent.replace(/[▲▼]/g, '').trim());
+    assert.deepEqual(headers.slice(3, 5), ['MAC', 'Manufacturer'], 'columns 4 and 5 are MAC and manufacturer');
+  } finally { dom.window.close(); }
+});
