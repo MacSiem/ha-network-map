@@ -269,6 +269,7 @@ class NetworkScanner:
         Hidden devices are left out unless ``include_hidden`` is set (an
         administrator managing them); those rows then carry ``hidden``.
         """
+        counts_before = self._listed_counts()
         previous = self._devices
         self._devices = {}
         self._discovery_reasons = []
@@ -296,7 +297,24 @@ class NetworkScanner:
             if include_hidden:
                 row["hidden"] = hidden
             rows.append(row)
+        # 5.4.3 (NM-O1): the device sensors count the devices the map lists.
+        # A read that finds a changed list (a tracker that appeared, a device
+        # removed) refreshes them now, so the card and the sensors never show
+        # two totals. A running scan refreshes them itself when it ends.
+        if not self._scanning and not self._closed and self._listed_counts() != counts_before:
+            self._notify_listeners()
         return sorted(rows, key=lambda r: (_ip_sort_key(r.get("ip")), r.get("name") or ""))
+
+    def _listed_counts(self) -> tuple:
+        visible = self._visible_devices()
+        return (len(visible), sum(1 for d in visible if d.reachable is True), sum(1 for d in visible if d.reachable is False))
+
+    def _visible_devices(self) -> list:
+        return [
+            d for d in self._devices.values()
+            if _is_listed(d, False)
+            and not self._is_hidden({"device_id": d.device_id, "mac": d.mac, "key": d.key})
+        ]
 
     @property
     def last_scan_finished_at(self) -> float | None:
@@ -578,11 +596,7 @@ class NetworkScanner:
         # Counts (and the sensors built on them) cover exactly the devices the
         # map lists by default: addressed (IP or MAC) and not hidden. Addressless
         # registry/service records never appear on the map, so they never count.
-        visible = [
-            d for d in self._devices.values()
-            if _is_listed(d, False)
-            and not self._is_hidden({"device_id": d.device_id, "mac": d.mac, "key": d.key})
-        ]
+        visible = self._visible_devices()
         reachable = sum(1 for d in visible if d.reachable is True)
         unreachable = sum(1 for d in visible if d.reachable is False)
         with_ip = sum(1 for d in visible if d.ip)

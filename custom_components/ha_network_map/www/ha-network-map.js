@@ -1476,9 +1476,17 @@ function _bindFamilyRecords(card, restoreFocus = null) {
         button.addEventListener('click', () => { if (!row.contains(button)) row.click(); });
       });
       detail.open = card._familyRecordOpen.has(key);
+      // 5.4.3 (NM-O2): opening a record by hand (pointer, Enter or Space on the
+      // summary) also opens the device actions, as one click on a wide row does.
+      // Programmatic opening (restored state, focus return) does not.
+      let openedByHand = false;
+      summary.addEventListener('click', () => { openedByHand = !detail.open; });
       detail.addEventListener('toggle', () => {
         if (!detail.isConnected) return;
         if (detail.open) card._familyRecordOpen.add(key); else card._familyRecordOpen.delete(key);
+        const select = openedByHand && detail.open;
+        openedByHand = false;
+        if (select && card._familyRecordMount?.narrow) row.click();
       });
       list.append(detail);
       return { key, row, detail, summary, cells };

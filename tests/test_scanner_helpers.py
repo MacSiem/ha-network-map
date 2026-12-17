@@ -724,6 +724,10 @@ class DeviceListIpOrderTests(unittest.TestCase):
         net = scanner.NetworkScanner.__new__(scanner.NetworkScanner)
         net._hidden = None
         net._devices = {}
+        # 5.4.3: a read that changes the listed counts refreshes the sensors.
+        net._scanning = False
+        net._closed = False
+        net._listeners = set()
         rows = {
             "a": ("192.168.1.10", "Ten"), "b": ("192.168.1.9", "Nine"),
             "c": ("10.0.0.2", "Ten net"), "d": (None, "No address"),
@@ -742,6 +746,21 @@ class DeviceListIpOrderTests(unittest.TestCase):
             [row["ip"] for row in listed],
             ["10.0.0.2", "192.168.1.9", "192.168.1.10", "192.168.1.100", "fe80::1", None],
         )
+        # 5.4.3 NM-O1: the first read changed the listed counts, so the
+        # sensors were refreshed; an unchanged read does not write them again,
+        # and a read inside a running scan leaves that to the scan.
+        writes = []
+        net._listeners = {lambda: writes.append(1)}
+        asyncio.run(net.list_devices())
+        self.assertEqual(writes, [])
+        rows["g"] = ("192.168.1.7", "Late laptop")
+        net._scanning = True
+        asyncio.run(net.list_devices())
+        self.assertEqual(writes, [])
+        net._scanning = False
+        del rows["g"]
+        asyncio.run(net.list_devices())
+        self.assertEqual(writes, [1])
 
 
 class RestoreLastScanTests(unittest.TestCase):

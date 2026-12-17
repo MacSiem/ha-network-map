@@ -6,7 +6,7 @@ import logging
 
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -114,3 +114,46 @@ async def test_device_count_sensor_equals_listed_devices(hass, hass_ws_client) -
     assert int(hass.states.get("sensor.network_map_devices").state) == len(rows)
     assert int(hass.states.get("sensor.network_map_online").state) == 1
     assert int(hass.states.get("sensor.network_map_offline").state) == 0
+
+
+async def test_a_device_read_keeps_the_count_sensor_equal_to_the_card(hass, hass_ws_client) -> None:
+    """5.4.3 NM-O1: a tracker that appears after the scan made the card say 42
+    and sensor.network_map_devices 41. The read that feeds the card now
+    refreshes the sensors when the listed counts changed (same entity, same meaning)."""
+    await _setup(hass)
+    _add_devices(hass)
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+
+    async def refused(ip, port, timeout):
+        return "refused"
+
+    scanner._tcp_status = refused
+    await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+
+    async def listed(msg_id):
+        await client.send_json({"id": msg_id, "type": "ha_network_map/list_devices"})
+        reply = await client.receive_json()
+        assert reply["success"] is True
+        return reply["result"]["devices"]
+
+    rows = await listed(1)
+    assert int(hass.states.get("sensor.network_map_devices").state) == len(rows) == 3
+    unique_before = er.async_get(hass).async_get("sensor.network_map_devices").unique_id
+    # A device appears after the last scan (no new scan).
+    source = MockConfigEntry(domain="late_source")
+    source.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("late_source", "laptop")},
+        connections={(dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:09")}, name="Laptop",
+    )
+    await hass.async_block_till_done()
+    rows = await listed(2)
+    await hass.async_block_till_done()
+    assert len(rows) == 4
+    assert int(hass.states.get("sensor.network_map_devices").state) == 4
+    # Online/offline still come from the scan: the new device was not measured.
+    assert int(hass.states.get("sensor.network_map_online").state) == 1
+    assert int(hass.states.get("sensor.network_map_offline").state) == 0
+    assert er.async_get(hass).async_get("sensor.network_map_devices").unique_id == unique_before
