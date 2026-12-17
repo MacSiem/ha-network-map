@@ -16,6 +16,7 @@
 - Fixed: on a narrow card (for example a phone), opening a device in the list showed only its fields; **Hide device** and **Open HA entity** appeared after a second tap on the name. One tap, or Enter or Space on the device, now opens the device actions too, as one click on a row does on a wide card.
 - Changed: the device details now say that the category and the HA entity link are saved only in this browser, for the person using it, and do not change Home Assistant. Every user, administrator or not, can change them for themselves, so the category stays available to everyone; hiding a device is saved in Home Assistant and stays administrator-only.
 - Fixed: on medium-width screens (for example a tablet, or the panel next to the sidebar) the device table was wider than the card and scrolled sideways. It now fits: column headers, device names and long entity IDs wrap, IP and MAC addresses stay on one line, and below about 900 px the MAC column, then below about 760 px the manufacturer column, are left out of the table (both remain in the device details).
+- Fixed: on medium-width screens the device search field could shrink until only the start of "Search devices..." showed. It now keeps room for the whole hint and moves to a row of its own when the toolbar has less space.
 - Version 5.4.3 in the integration and the card; the card file is loaded with the new version, so browsers pick up the update without clearing the cache.
 
 ## 5.4.2 (2026-12-07)

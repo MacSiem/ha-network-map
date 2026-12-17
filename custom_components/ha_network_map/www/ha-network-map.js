@@ -4191,6 +4191,9 @@ class HaNetworkMap extends HTMLElement {
     '@container nm-card (max-width: 900px) { th:nth-child(4), td:nth-child(4) { display: none; } }' +
     '@container nm-card (max-width: 760px) { th:nth-child(5), td:nth-child(5) { display: none; } }' +
     '@container nm-card (max-width: 600px) {' + NARROW_RULES + '}' +
+    // 5.4.3: the search field keeps room for its whole hint; when the row has
+    // less, it takes a full row of its own instead of shrinking.
+    '.toolbar .si { flex: 1 1 240px; min-width: min(100%, 220px) !important; }' +
     _FAMILY_CONTROL_CSS + _FAMILY_RECORD_CSS + '</style>';
   }
 

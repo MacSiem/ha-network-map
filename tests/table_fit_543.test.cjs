@@ -55,3 +55,17 @@ test('lower-priority columns hide in order: MAC, then manufacturer; name, IP, st
     assert.deepEqual(headers.slice(3, 5), ['MAC', 'Manufacturer'], 'columns 4 and 5 are MAC and manufacturer');
   } finally { dom.window.close(); }
 });
+
+// Round 6 (P-HOME, 768 px): the search field shrank to about 75–120 px and
+// showed only the start of "Szukaj urządzeń..." / "Search devices...". In
+// real Chrome at card widths 360–1024 it now keeps at least 240 px (hint
+// about 111 px) and takes its own row when the toolbar has less room.
+test('the search field keeps room for its whole hint and wraps to its own row instead of shrinking', () => {
+  const text = css();
+  const rule = text.match(/\.toolbar \.si \{([^}]*)\}/);
+  assert.ok(rule, 'toolbar search rule');
+  assert.match(rule[1], /flex: 1 1 240px;/);
+  assert.match(rule[1], /min-width: min\(100%, 220px\) !important;/);
+  // It comes after the older ".si { min-width: 0; }" narrow rule, so it wins.
+  assert.ok(text.lastIndexOf('.toolbar .si {') > text.lastIndexOf('.si { min-width: 0; }'));
+});
