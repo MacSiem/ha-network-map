@@ -1915,6 +1915,7 @@ class HaNetworkMap extends HTMLElement {
         newDeviceTitle: 'New device on the network', newDevicesTitle: 'New devices on the network', markChecked: 'Mark as checked', noVendor: 'unknown vendor',
         newDevicesChecked: 'Marked as checked because you opened Network Map. The Home Assistant notification was removed.',
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
+        localPrefsHint: 'Category and the HA entity link are saved in this browser only, for you; they do not change Home Assistant.',
         unnamedDevice: 'Device without a name', scanWarning: 'Warning', scanIssueNoNetwork: 'Network Map cannot scan: no route to your network.', scanIssueBlocked: 'Network Map cannot scan: connections are blocked.', scanIssueRepairs: 'Details in Settings → System → Repairs.',
         comparisonNeedsTwo: 'Comparison needs at least two scans.', comparisonNeedsTwoHint: 'Only one scan is saved so far. The next scan can be compared with it.',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
@@ -1959,6 +1960,7 @@ class HaNetworkMap extends HTMLElement {
         newDeviceTitle: 'Nowe urządzenie w sieci', newDevicesTitle: 'Nowe urządzenia w sieci', markChecked: 'Oznacz jako sprawdzone', noVendor: 'nieznany producent',
         newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
+        localPrefsHint: 'Kategoria i powiązanie z encją HA są zapisywane tylko w tej przeglądarce, dla Ciebie; nie zmieniają Home Assistant.',
         unnamedDevice: 'Urządzenie bez nazwy', scanWarning: 'Ostrzeżenie', scanIssueNoNetwork: 'Mapa sieci nie może skanować: brak trasy do sieci.', scanIssueBlocked: 'Mapa sieci nie może skanować: połączenia są blokowane.', scanIssueRepairs: 'Szczegóły w Ustawienia → System → Problemy.',
         comparisonNeedsTwo: 'Porównanie wymaga co najmniej dwóch skanów.', comparisonNeedsTwoHint: 'Na razie zapisany jest jeden skan. Następny skan będzie można z nim porównać.',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
@@ -3396,7 +3398,7 @@ class HaNetworkMap extends HTMLElement {
     const rh = rows.map(r => '<div class="dr"><span class="dl">' + r[0] + '</span><span class="dv">' + r[1] + '</span></div>').join('');
     const bindHtml = d.reachable ? '<button class="rb" id="bindBtn" data-ip="' + _esc(d.ip || d.name) + '">🔗 ' + this._t('bind') + '</button>' : '';
     const categories = ['Phone', 'Tablet', 'Computer', 'Router', 'Camera', 'Smart Home', 'Media', 'Other'];
-    const categorySelect = '<label>' + this._t('category') + ' <select id="deviceCategory">' + categories.map(c => '<option value="' + _esc(c) + '"' + (d.category === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('') + '</select></label>';
+    const categorySelect = '<label>' + this._t('category') + ' <select id="deviceCategory" aria-describedby="localPrefsHint">' + categories.map(c => '<option value="' + _esc(c) + '"' + (d.category === c ? ' selected' : '') + '>' + _esc(this._categoryLabel(c)) + '</option>').join('') + '</select></label>';
     // Device pages under /config open only for administrators (5.4.3).
     const links = (d.device_id && this._canScan() ? '<a href="/config/devices/device/' + encodeURIComponent(d.device_id) + '">' + this._t('openDevice') + '</a> ' : '') +
       (d.haEntity ? '<button type="button" class="rb" id="openEntity" data-entity="' + _esc(d.haEntity) + '">' + this._t('openEntity') + '</button>' : '');
@@ -3411,6 +3413,9 @@ class HaNetworkMap extends HTMLElement {
 
     return '<div class="dd" id="dD"><button class="dc" id="cD">✕ ' + this._t('close') + '</button><div style="clear:both"></div>' +
       rh + '<div style="margin-top:12px">' + categorySelect + ' ' + hideButton + links + ' ' + bindHtml + '</div>' +
+      // 5.4.3 (NM-O3): category and link are this browser's own choice, open
+      // to every user; say so, so they do not read as a shared setting.
+      '<p class="local-hint" id="localPrefsHint">' + _esc(this._t('localPrefsHint')) + '</p>' +
       (admin ? '<p class="hidden-hint">' + _esc(this._t('hiddenSharedHint')) + '</p>' : '') + '</div>';
   }
 
@@ -4040,7 +4045,7 @@ class HaNetworkMap extends HTMLElement {
 .dr { flex-wrap:wrap;gap:4px 12px; }
 .dl { flex:0 1 auto;min-width:0; }
 .dv { flex:1 1 140px;min-width:0;overflow-wrap:break-word; }
-.hidden-hint { margin:8px 0 0;font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
+.hidden-hint,.local-hint { margin:8px 0 0;font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
 .admin-reason { font-size:12px;color:var(--bento-text-secondary);overflow-wrap:break-word; }
 #hideDeviceLocked:disabled { opacity:.5;cursor:not-allowed; }
 #comparison h2 {font-size:18px;}
