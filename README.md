@@ -2,6 +2,16 @@
 
 ![Network Map — devices on your home network](banner.png)
 
+
+<!-- marketing-gallery -->
+<p align="center">
+  <a href="docs/screenshots/marketing/showcase-01.jpg"><img src="docs/screenshots/marketing/showcase-01-800.jpg" alt="Your network, mapped" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-02.jpg"><img src="docs/screenshots/marketing/showcase-02-800.jpg" alt="New devices, flagged" width="400"></a><br>
+  <a href="docs/screenshots/marketing/showcase-03.jpg"><img src="docs/screenshots/marketing/showcase-03-800.jpg" alt="What changed since last scan" width="400"></a>
+  <a href="docs/screenshots/marketing/showcase-04.jpg"><img src="docs/screenshots/marketing/showcase-04-800.jpg" alt="Device details" width="400"></a>
+</p>
+<!-- /marketing-gallery -->
+
 Visualize the devices Home Assistant already knows about, and probe their
 reachability from the Home Assistant host itself — not from your browser.
 Ships as a Home Assistant integration with a bundled Lovelace card; no manual
