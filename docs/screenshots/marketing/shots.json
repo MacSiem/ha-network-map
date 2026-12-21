@@ -1,0 +1,69 @@
+{
+ "root": "/private/tmp/claude-501/s/313991504018/scratchpad/shots/render/ha-network-map-v5.4.3",
+ "out": "/Volumes/Samsung_SSD/dev/repos/ha-network-map-shots-20261221/docs/screenshots/marketing",
+ "dpr": 2,
+ "forbid": [
+  "QA ",
+  "QA_",
+  "Synthetic",
+  "synthetic",
+  "Demo",
+  "Test",
+  "Lorem",
+  "qa_",
+  "undefined",
+  "NaN"
+ ],
+ "shots": [
+  {
+   "file": "01-topology-light.png",
+   "url": "/docs/screenshots/marketing/harness.html?theme=light&tab=topology",
+   "width": 720,
+   "selector": "ha-network-map",
+   "wait": 2000,
+   "viewport": 1280,
+   "actions": [
+    {
+     "eval": "(function(){const c=document.querySelector('ha-network-map');const g=c.shadowRoot.querySelector('[id=\"topology-device-device:0718293a4b5c6d7e8f90a1b2c3d4e5f6\"]');g&&g.dispatchEvent(new Event('focus'));})()",
+     "after": 400
+    }
+   ]
+  },
+  {
+   "file": "02-devices-light.png",
+   "url": "/docs/screenshots/marketing/harness.html?theme=light&tab=devices&new=1",
+   "width": 720,
+   "selector": "ha-network-map",
+   "wait": 2000,
+   "maxHeight": 1049,
+   "viewport": 1280
+  },
+  {
+   "file": "03-comparison-dark.png",
+   "url": "/docs/screenshots/marketing/harness.html?theme=dark&tab=comparison",
+   "width": 720,
+   "selector": "ha-network-map",
+   "wait": 2500,
+   "maxHeight": 984,
+   "viewport": 1280
+  },
+  {
+   "file": "04-device-detail-light.png",
+   "url": "/docs/screenshots/marketing/harness.html?theme=light&tab=devices",
+   "width": 720,
+   "selector": "ha-network-map",
+   "wait": 2000,
+   "actions": [
+    {
+     "eval": "(function(){const c=document.querySelector('ha-network-map');const s=c.shadowRoot.querySelector('#cF');s.value='Camera';s.dispatchEvent(new Event('change'));})()",
+     "after": 600
+    },
+    {
+     "click": "ha-network-map >>> [id='device-detail-device:0718293a4b5c6d7e8f90a1b2c3d4e5f6']",
+     "after": 800
+    }
+   ],
+   "viewport": 1280
+  }
+ ]
+}

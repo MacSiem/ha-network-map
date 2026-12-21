@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Network Map marketing harness</title>
+<style>
+  html { margin: 0; padding: 0; }
+  body { margin: 0; padding: 24px; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body.light { background: #f4f5f7; --card-background-color: #ffffff; --primary-background-color: #f4f5f7; --primary-text-color: #1f2328; --secondary-text-color: #5f6b7a; --divider-color: #e3e6ea; }
+  body.dark { background: #111318; --card-background-color: #1c1e26; --primary-background-color: #111318; --primary-text-color: #e8eaf0; --secondary-text-color: #9aa3b2; --divider-color: #2c2f3a; }
+  ha-network-map { display: block; }
+</style>
+</head>
+<body>
+<ha-network-map id="card"></ha-network-map>
+<script>
+  // Invented home network for marketing screenshots. Not taken from any real Home Assistant.
+  try {
+    localStorage.clear();
+    localStorage.setItem('ha-network-map-support-dismissed', '1');
+    localStorage.setItem('ha-intro-dismissed-ha-network-map', '1');
+    // Category choices a user made in the device details (saved per browser by the card).
+    localStorage.setItem('ha-network-map-device-prefs', JSON.stringify({
+      'device:5b1c0e7a2f4d4c3e9a61b2d8c4e7f013': { category: 'Media' },
+      'device:8e2a4f6c1b3d4e5f8a9b0c1d2e3f4a5b': { category: 'Smart Home' },
+      'device:2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c0e': { category: 'Smart Home' },
+      'device:7c9e1b3d5f7a9c0e2f4a6c8e0b1d3f5a': { category: 'Smart Home' },
+      'device:4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c': { category: 'Computer' },
+      'device:9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b': { category: 'Smart Home' },
+      'device:6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a': { category: 'Media' },
+      'device:3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3b': { category: 'Router' },
+    }));
+  } catch (e) {}
+</script>
+<script src="../../../custom_components/ha_network_map/www/ha-network-map.js"></script>
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+  const width = Number(params.get("width")) || 720;
+  document.body.className = theme;
+  const card = document.getElementById('card');
+  card.style.width = width + 'px';
+
+  const now = Date.now();
+  const min = 60000, hour = 60 * min, day = 24 * hour;
+  const iso = t => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+  // [device_id, name, ip, mac, manufacturer, model, reachable, open_ports, entity]
+  const rows = [
+    ['3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3b', 'UniFi Dream Router', '192.168.1.1', '74:83:c2:1e:5a:08', 'Ubiquiti', 'UDR', true, [22, 80, 443], 'sensor.unifi_dream_router_uptime'],
+    ['a1b2c3d4e5f60718293a4b5c6d7e8f90', 'Hallway Access Point', '192.168.1.2', '74:83:c2:4b:91:3c', 'Ubiquiti', 'U6 Lite', true, [22], null],
+    ['b2c3d4e5f60718293a4b5c6d7e8f90a1', 'Home Assistant Green', '192.168.1.10', '20:f8:3b:0a:6e:52', 'Nabu Casa', 'Home Assistant Green', true, [22, 8123], null],
+    ['4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c', 'Office NAS', '192.168.1.12', '00:11:32:9c:47:e1', 'Synology', 'DS224+', true, [22, 80, 443], 'sensor.office_nas_volume_used'],
+    ['c3d4e5f60718293a4b5c6d7e8f90a1b2', 'Office MacBook Pro', '192.168.1.21', '3c:22:fb:6d:18:a4', 'Apple', 'MacBook Pro 14"', true, [22], 'device_tracker.office_macbook_pro'],
+    ['d4e5f60718293a4b5c6d7e8f90a1b2c3', "Kate's iPhone", '192.168.1.34', 'f0:18:98:2a:c5:7d', 'Apple', 'iPhone 15', true, [], 'device_tracker.kates_iphone'],
+    ['e5f60718293a4b5c6d7e8f90a1b2c3d4', "Tom's Pixel 8", '192.168.1.58', '3c:28:6d:91:0e:b6', 'Google', 'Pixel 8', true, [], 'device_tracker.toms_pixel_8'],
+    ['f60718293a4b5c6d7e8f90a1b2c3d4e5', 'Kitchen iPad', '192.168.1.36', '8c:86:1e:47:f2:19', 'Apple', 'iPad Air', true, [], 'device_tracker.kitchen_ipad'],
+    ['0718293a4b5c6d7e8f90a1b2c3d4e5f6', 'Front Door Camera', '192.168.1.40', 'ec:71:db:3a:6c:20', 'Reolink', 'Video Doorbell PoE', true, [80, 443, 554], 'camera.front_door'],
+    ['18293a4b5c6d7e8f90a1b2c3d4e5f607', 'Driveway Camera', '192.168.1.41', 'ec:71:db:58:0d:9e', 'Reolink', 'RLC-810A', true, [80, 443, 554], 'camera.driveway'],
+    ['293a4b5c6d7e8f90a1b2c3d4e5f60718', 'Garden Camera', '192.168.1.42', 'ec:71:db:77:b4:15', 'Reolink', 'RLC-520A', false, [], 'camera.garden'],
+    ['5b1c0e7a2f4d4c3e9a61b2d8c4e7f013', 'Living Room Sonos One', '192.168.1.50', '48:a6:b8:0f:3e:72', 'Sonos', 'One (Gen 2)', true, [80], 'media_player.living_room'],
+    ['3a4b5c6d7e8f90a1b2c3d4e5f6071829', 'Living Room TV', '192.168.1.51', 'a8:23:fe:6b:c1:04', 'LG Electronics', 'OLED55C3', true, [], 'media_player.living_room_tv'],
+    ['6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a', 'Nintendo Switch', '192.168.1.55', '98:41:5c:2d:7a:e3', 'Nintendo', 'Switch OLED', false, [], null],
+    ['8e2a4f6c1b3d4e5f8a9b0c1d2e3f4a5b', 'Garage Door Shelly Plus 1PM', '192.168.1.60', 'c8:2e:18:4f:a1:6d', 'Shelly', 'Shelly Plus 1PM', true, [80], 'switch.garage_door'],
+    ['4b5c6d7e8f90a1b2c3d4e5f60718293a', 'Hallway Light Dimmer', '192.168.1.61', 'c8:2e:18:72:05:b8', 'Shelly', 'Shelly Dimmer 2', true, [80], 'light.hallway'],
+    ['2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c0e', 'Philips Hue Bridge', '192.168.1.62', 'ec:b5:fa:1d:88:4c', 'Signify', 'Hue Bridge v2', true, [80, 443], null],
+    ['7c9e1b3d5f7a9c0e2f4a6c8e0b1d3f5a', 'Garden Weather Station', '192.168.1.64', 'a4:cf:12:9e:30:d7', 'Espressif', 'ESPHome ESP32', true, [80, 6053], 'sensor.garden_temperature'],
+    ['5c6d7e8f90a1b2c3d4e5f60718293a4b', 'Bedroom Echo Dot', '192.168.1.66', '08:a6:bc:5e:12:f9', 'Amazon', 'Echo Dot (5th Gen)', true, [], null],
+    ['9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b', 'Roborock S8 Pro Ultra', '192.168.1.70', 'b0:4a:39:6e:c8:21', 'Roborock', 'S8 Pro Ultra', true, [], 'vacuum.roborock_s8'],
+    ['6d7e8f90a1b2c3d4e5f60718293a4b5c', 'Office Printer', '192.168.1.80', '9c:7b:ef:31:a6:5e', 'HP', 'LaserJet Pro M404dn', true, [80, 443, 631], 'sensor.office_printer_toner'],
+  ];
+  const devices = rows.map(([id, name, ip, mac, manufacturer, model, reachable, open_ports, entity]) => ({
+    key: mac, device_id: id, kind: 'network', name, ip, mac, manufacturer, model,
+    sources: ['device_registry'], entity_ids: entity ? [entity] : [], reachable, open_ports,
+  }));
+  // Announced as new by the last scan: seen by DHCP, not yet in the device registry.
+  devices.push({ key: 'a4:cf:12:b7:44:0e', device_id: null, kind: 'network', name: 'esp32-c3-b7440e', ip: '192.168.1.87',
+    mac: 'a4:cf:12:b7:44:0e', manufacturer: 'Espressif', model: null, sources: ['dhcp'], entity_ids: [], reachable: true, open_ports: [80, 6053] });
+  const lastScanFinished = now - 4 * min;
+  const newDevices = [{ id: 'mac:a4:cf:12:b7:44:0e', name: 'esp32-c3-b7440e', vendor: 'Espressif', ip: '192.168.1.87' }];
+
+  const states = {};
+  for (const d of devices) for (const e of d.entity_ids) if (e.startsWith('device_tracker.')) {
+    states[e] = { entity_id: e, state: 'home', attributes: { friendly_name: d.name, ip: d.ip, mac: d.mac, source_type: 'router' },
+      last_changed: iso(now - 3 * hour), last_updated: iso(now - 3 * hour) };
+  }
+
+  // Saved scan history (comparison tab).
+  const method = { protocol: 'tcp_connect_v1', ports: [22, 80, 443, 554, 631, 1883, 6053, 8123, 8883], timeout: 1.0, max_concurrent: 16 };
+  const scope = { discovery: 'ha_known_devices_v1', include_public_ips: false };
+  const snap = (id, finishedAgo, count) => ({ id, source: 'ha_server_tcp', started_at: iso(now - finishedAgo - 6000), finished_at: iso(now - finishedAgo),
+    method, scope, mode: 'tcp', caps: { devices: 256, optional_cache: 200 }, discovered_count: count, eligible_count: count,
+    target_count: count, completed_count: count, skipped: {}, coverage: 'full', reasons: [], unknown_identity_count: 0 });
+  const history = [
+    snap('6f1d2c3b-8a7e-4f50-9b1a-2c3d4e5f6a7b', 4 * min, 22),
+    snap('5e0c1b2a-7f6d-4e4f-8a09-1b2c3d4e5f6a', 4 * min + 6 * hour, 21),
+    snap('4d9b0a19-6e5c-4d3e-7f98-0a1b2c3d4e5f', 4 * min + 12 * hour, 21),
+    snap('3c8a9f08-5d4b-4c2d-6e87-f90a1b2c3d4e', 4 * min + 18 * hour, 21),
+    snap('2b7f8e97-4c3a-4b1c-5d76-e8f90a1b2c3d', 4 * min + day, 21),
+    snap('1a6e7d86-3b29-4a0b-4c65-d7e8f90a1b2c', 4 * min + day + 6 * hour, 20),
+  ];
+  const rec = (d, overrides = {}) => ({ stable_id: 'device:' + d.device_id, identity_state: 'stable', device_id: d.device_id, mac: d.mac,
+    name: d.name, ip: d.ip, reachable: d.reachable, open_ports: d.open_ports, ...overrides });
+  const byName = n => devices.find(d => d.name === n);
+  const esp = { stable_id: 'mac:a4:cf:12:b7:44:0e', identity_state: 'stable', device_id: null, mac: 'a4:cf:12:b7:44:0e', name: 'esp32-c3-b7440e', ip: '192.168.1.87', reachable: true, open_ports: [80, 6053] };
+  const guest = { stable_id: 'mac:5c:e9:1e:0a:73:c4', identity_state: 'stable', device_id: null, mac: '5c:e9:1e:0a:73:c4', name: 'Guest Laptop', ip: '192.168.1.92', reachable: true, open_ports: [] };
+  const changes = [
+    { stable_id: esp.stable_id, kind: 'new', before: null, after: esp },
+    { stable_id: 'device:' + byName("Tom's Pixel 8").device_id, kind: 'ip_changed', before: rec(byName("Tom's Pixel 8"), { ip: '192.168.1.53' }), after: rec(byName("Tom's Pixel 8")) },
+    { stable_id: 'device:' + byName('Living Room TV').device_id, kind: 'ip_changed', before: rec(byName('Living Room TV'), { ip: '192.168.1.47' }), after: rec(byName('Living Room TV')) },
+    { stable_id: guest.stable_id, kind: 'not_in_scan', before: guest, after: null },
+  ];
+  for (const d of devices) {
+    if (["Tom's Pixel 8", 'Living Room TV'].includes(d.name) || !d.device_id) continue;
+    changes.push({ stable_id: 'device:' + d.device_id, kind: 'unchanged', before: rec(d, d.name === 'Garden Camera' ? { reachable: true, open_ports: [80, 443, 554] } : {}), after: rec(d) });
+  }
+  const counts = { new: 0, not_in_scan: 0, ip_changed: 0, unchanged: 0, unknown: 0 };
+  for (const c of changes) counts[c.kind]++;
+  const comparison = { state: 'success', comparable: true, reasons: [], before: history[1], after: history[0], counts, changes };
+
+  const noop = () => {};
+  const connection = { connected: true, addEventListener: noop, removeEventListener: noop,
+    subscribeEvents: () => Promise.resolve(noop), subscribeMessage: () => Promise.resolve(noop) };
+  const hass = {
+    language: 'en', locale: { language: 'en-GB', time_format: '24', time_zone: 'local' },
+    themes: { darkMode: theme === 'dark', themes: {} }, selectedTheme: null,
+    config: { time_zone: 'Europe/London', instance_id: 'marketing-home' },
+    user: { id: 'owner', name: 'Owner', is_admin: true, is_owner: true, is_active: true, group_ids: ['system-admin'] },
+    states, entities: {}, devices: {}, areas: {}, services: {}, connection,
+    callWS: async (msg) => {
+      const t = String(msg && msg.type || '');
+      if (t === 'config/device_registry/list') return devices.filter(d => d.device_id).map(d => ({ id: d.device_id, name: d.name, name_by_user: null,
+        manufacturer: d.manufacturer, model: d.model, connections: [['mac', d.mac]], configuration_url: 'http://' + d.ip, area_id: null }));
+      if (t === 'ha_network_map/list_devices') return { devices, refresh_interval: 60, last_scan_finished_at: lastScanFinished / 1000,
+        scan_issue: null, new_devices: params.get('new') === '1' ? newDevices : [] };
+      if (t === 'ha_network_map/status' || t === 'ha_network_map/scan') return { device_count: devices.length, with_ip: devices.length,
+        reachable: devices.filter(d => d.reachable).length, last_scan_started_at: (lastScanFinished - 6000) / 1000, last_scan_finished_at: lastScanFinished / 1000, queued: false };
+      if (t === 'ha_network_map/scan_history') return { status: 'ready', snapshots: history };
+      if (t === 'ha_network_map/compare_scans') return JSON.parse(JSON.stringify(comparison));
+      if (t === 'ha_network_map/acknowledge_new_devices' || t === 'ha_network_map/set_device_hidden') return { ok: true };
+      console.warn('unmocked callWS', t);
+      return {};
+    },
+    callApi: async () => ({}),
+    callService: async () => ({}),
+  };
+
+  card.setConfig({ type: 'custom:ha-network-map', title: 'Network Map', router_ip: '192.168.1.1', show_support: false,
+    default_tab: params.get('tab') || 'devices' });
+  card.hass = hass;
+  const tab = params.get('tab');
+  setTimeout(() => {
+    if (tab && tab !== 'devices' && typeof card.setActiveTab === 'function') card.setActiveTab(tab);
+    document.title = 'READY';
+  }, 700);
+})();
+</script>
+</body>
+</html>
