@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.4.4 (2026-12-22)
+
+- The **Scan network** action stays available when Network Map is not loaded (for example while it is reloading), so automations that use it stay valid. Running it then shows a clear message in English or Polish.
+- Fixed: if Network Map failed to start, it could leave its sidebar entry or card behind. It now cleans up, so **Reload** can start it again.
+- Compact card: it has the same height for every user, and a line that is cut off shows in full when you hover over it.
+
 ## 5.4.3 (2026-12-17)
 
 - New: notifications about new devices, on by default and without automations. When a scan finds a device never seen on the network before, Home Assistant shows one notification with its name, vendor and IP address (never the MAC address). The first scan and devices from scans saved before this version are not announced. More new devices replace the notification instead of adding another one, each device is announced once (also after a restart), and the notification goes away when an administrator opens Network Map, marks the list as checked, hides the device or dismisses it. In **Configure** you can switch it off, also send it to phones (`notify` services; missing ones are skipped with a warning) and send a test notification. Administrators also see the list in the card.

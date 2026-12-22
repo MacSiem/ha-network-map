@@ -73,11 +73,11 @@ class FrontendRegistrationTests(unittest.TestCase):
         card_header = CARD_PATH.read_text(encoding="utf-8").splitlines()[0]
 
         self.assertEqual(hacs["homeassistant"], "2025.2.0")
-        self.assertEqual(manifest["version"], "5.4.3")
-        self.assertIn("v5.4.3", card_header)
+        self.assertEqual(manifest["version"], "5.4.4")
+        self.assertIn("v5.4.4", card_header)
         const = (CARD_PATH.parents[1] / "const.py").read_text(encoding="utf-8")
         # The card URL is cache-busted with this version (frontend.versioned_card_url).
-        self.assertIn('VERSION = "5.4.3"', const)
+        self.assertIn('VERSION = "5.4.4"', const)
 
     def test_card_does_not_install_cross_card_injectors(self) -> None:
         source = CARD_PATH.read_text(encoding="utf-8")
