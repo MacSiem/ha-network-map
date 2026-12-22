@@ -1,4 +1,4 @@
-// HA Tools card layout DB1 1.0.3 (ha-tools-shared shared/ha-tools-card-layout.js):
+// HA Tools card layout DB1 1.0.4 (ha-tools-shared shared/ha-tools-card-layout.js):
 // variants, sections grid, appearance, tap/hold/double actions, small-card
 // summary rendering, full-card dialog, ha-form editor schema and guarded
 // registration. Vendored inside each consumer's closure, never a window API.
@@ -18,10 +18,29 @@
 //   `variant` absent (normalized.variant === null) means the tool's own legacy
 //   rendering and SPEC.fullGrid: existing YAML must render exactly as before.
 //   Persist the raw config; the normalized object is runtime-only.
+//
+// State colours (1.0.4, one rule for the portfolio): ok and idle colour only
+// the icon. warn and error also tint the card background with the theme's
+// --warning-color / --error-color at STATE_TINT % over the card background
+// (a translucent layer, so `flat` tints whatever is behind it the same way);
+// text on a tinted card keeps >= 4.5:1 in HA's light and dark themes.
+// accent: theme opts out (theme colour instead of state colour). Themes and
+// card-mod override the layer with --ha-tools-warn-tint / --ha-tools-error-tint.
+// Tools must not add their own state background on top of it.
+// Compact (1.0.4): its height does not depend on width or the user's role.
+// Every line is one line with an ellipsis and its full text in `title`;
+// action buttons never wrap; when quick actions are configured but none is
+// offered to this user (e.g. administrator-only actions for a household
+// member) the empty action row keeps its height. The one exception is a
+// notice (summary.notice, e.g. a missing entity): it wraps below the lines,
+// because a warning cut by an ellipsis hides what to do.
+// Missing entities (1.0.4): entityRefs / missingEntities / missingEntityNotice
+// name an entity of the card's own YAML that no longer exists, with the
+// editor's label of its field (never the raw key such as `tap_entity`).
 function createCardLayoutV1() {
   // Not named VERSION: frontend publish checks take a plugin's own version from
   // a version constant of that name in the asset, and this module is vendored into plugins.
-  const LAYOUT_VERSION = '1.0.3';
+  const LAYOUT_VERSION = '1.0.4';
   const VARIANTS = ['button', 'tile', 'compact', 'full'];
   const TAP_KINDS = ['full', 'more-info', 'navigate'];
   const GESTURE_KINDS = ['none', 'full', 'more-info', 'navigate'];
@@ -45,6 +64,8 @@ function createCardLayoutV1() {
   // a live dashboard): 42 px icon circle, 24 px glyph, 10 px to the text, 13/18
   // name, 12/18 state at 70 % opacity, 16 px after the text.
   const BUTTON = {icon:42, glyph:24, textGap:10, name:13, state:12, line:18, end:16, stateOpacity:0.7};
+  // Background tint of warn and error cards, in % of the state colour.
+  const STATE_TINT = 16;
   const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
   const ICON = /^[a-z0-9-]+:[a-z0-9-]+$/;
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -504,6 +525,7 @@ button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offs
     if (normalized.accent === 'theme') {
       vars['--hat-l-accent'] = 'var(--ha-tools-accent,var(--primary-color,#03a9f4))';
       vars['--hat-l-glyph'] = 'var(--hat-l-accent)';
+      vars['--hat-l-tint'] = 'transparent';
     }
     return vars;
   }
@@ -525,6 +547,10 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l[data-state=error]{--hat-l-state:var(--error-color,#db4437)}
 .hat-l[data-state=idle]{--hat-l-state:var(--disabled-text-color,var(--secondary-text-color,#727272))}
 .hat-l[data-state=warn],.hat-l[data-state=error]{--hat-l-glyph:var(--hat-l-accent)}
+.hat-l[data-state=warn]{--hat-l-tint:var(--ha-tools-warn-tint,color-mix(in srgb,var(--hat-l-state) ${STATE_TINT}%,transparent))}
+.hat-l[data-state=error]{--hat-l-tint:var(--ha-tools-error-tint,color-mix(in srgb,var(--hat-l-state) ${STATE_TINT}%,transparent))}
+.hat-l[data-state=warn],.hat-l[data-state=error]{background:linear-gradient(var(--hat-l-tint),var(--hat-l-tint)),var(--hat-l-bg)}
+.hat-l[data-variant=compact][data-state=warn] .hat-l-line,.hat-l[data-variant=compact][data-state=error] .hat-l-line,.hat-l[data-state=warn] .hat-l-summary,.hat-l[data-state=error] .hat-l-summary{color:color-mix(in srgb,var(--primary-text-color,#212121) 80%,transparent)}
 .hat-l[data-variant=button]{block-size:var(--hat-l-pill-h)}
 .hat-l-main{flex:1 1 auto;min-inline-size:0;display:flex;align-items:center;gap:${b.textGap}px;align-self:stretch;cursor:pointer;border-radius:inherit;outline:none;-webkit-tap-highlight-color:transparent;user-select:none}
 .hat-l-main:focus-visible,.hat-l button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}
@@ -550,7 +576,9 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
 .hat-l[data-variant=compact] .hat-l-text{grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:baseline}
 .hat-l[data-variant=compact] .hat-l-line{font-size:14px;line-height:${m.line}px;text-align:end}
 .hat-l-summary{font-size:13px;line-height:${m.line}px;color:var(--secondary-text-color,#727272);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hat-l-notice{margin:0;font-size:13px;line-height:${m.line}px;color:var(--primary-text-color,#212121);white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
 .hat-l[data-variant=compact] .hat-l-actions button{flex:1 1 0;min-inline-size:0}
+.hat-l[data-variant=compact] .hat-l-actions[data-hat-reserved]{block-size:${m.action}px}
 @container (max-width:239px){.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions,.hat-l[data-variant=button] .hat-l-line .hat-l-secondary,.hat-l[data-variant=tile] .hat-l-line .hat-l-secondary{display:none}.hat-l-action-label{display:none}}
 @container (max-width:140px){.hat-l-name,.hat-l-line .hat-l-secondary,.hat-l[data-variant=button] .hat-l-actions,.hat-l[data-variant=tile] .hat-l-actions{display:none}.hat-l-main{gap:6px}.hat-l[data-variant=button] .hat-l-icon,.hat-l[data-variant=tile] .hat-l-icon{inline-size:${m.icon}px;block-size:${m.icon}px;--mdc-icon-size:22px}.hat-l[data-variant=button] .hat-l-text,.hat-l[data-variant=tile] .hat-l-text{padding-inline-end:0}.hat-l[data-variant=button] .hat-l-line,.hat-l[data-variant=tile] .hat-l-line{line-height:${m.small}px}}
 @container (max-width:90px){.hat-l-icon{display:none}}`;
@@ -559,7 +587,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const text = value => value == null ? '' : typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
     return {
       icon: typeof summary.icon === 'string' && ICON.test(summary.icon) ? summary.icon : 'mdi:information-outline',
-      name: text(summary.name), value: text(summary.value), secondary: text(summary.secondary),
+      name: text(summary.name), value: text(summary.value), secondary: text(summary.secondary), notice: text(summary.notice),
       state: STATES.includes(summary.state) ? summary.state : 'idle',
       actions: (Array.isArray(summary.actions) ? summary.actions : []).filter(a => a && typeof a.id === 'string' && a.id)
         .map(a => ({id:a.id, label:text(a.label) || a.id, icon:typeof a.icon === 'string' && ICON.test(a.icon) ? a.icon : '', disabled:a.disabled === true})),
@@ -585,13 +613,17 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     const actions = (allowed ? allowed.map(id => s.actions.find(a => a.id === id)).filter(Boolean) : s.actions).slice(0, limit);
     const spoken = [name, s.value, s.secondary].filter(Boolean).join(', ');
     const style = styleAttr(appearanceVars(n));
-    const line = showState && (s.value || s.secondary) ? `<span class="hat-l-line">${s.value ? `<span class="hat-l-value">${esc(s.value)}</span>` : ''}${s.secondary && variant !== 'compact' ? `<span class="hat-l-secondary">${esc(s.secondary)}</span>` : ''}</span>` : '';
+    const compact = variant === 'compact', tip = text => compact && text ? ` title="${esc(text)}"` : '';
+    const line = showState && (s.value || s.secondary) ? `<span class="hat-l-line"${tip(s.value)}>${s.value ? `<span class="hat-l-value">${esc(s.value)}</span>` : ''}${s.secondary && variant !== 'compact' ? `<span class="hat-l-secondary">${esc(s.secondary)}</span>` : ''}</span>` : '';
     const main = `<div class="hat-l-main" role="button" tabindex="0" data-hat-open data-hat-name="${esc(dialogName)}" aria-label="${esc(spoken || name || icon)}">`
       + (showIcon ? `<span class="hat-l-icon" aria-hidden="true"><ha-icon icon="${esc(icon)}"></ha-icon></span>` : '')
       + `<span class="hat-l-text">${showName && name ? `<span class="hat-l-name" title="${esc(name)}">${esc(name)}</span>` : ''}${line}</span></div>`;
-    const summaryRow = variant === 'compact' && showState && s.secondary ? `<div class="hat-l-summary">${esc(s.secondary)}</div>` : '';
-    const buttons = actions.length ? `<div class="hat-l-actions">${actions.map(a => `<button type="button" data-hat-action="${esc(a.id)}" aria-label="${esc(a.label)}"${variant === 'button' ? ` title="${esc(a.label)}"` : ''}${a.disabled ? ' disabled' : ''}>${a.icon ? `<ha-icon icon="${esc(a.icon)}" aria-hidden="true"></ha-icon>` : ''}<span class="hat-l-action-label">${esc(a.label)}</span></button>`).join('')}</div>` : '';
-    return `<div class="hat-l" data-variant="${variant}" data-appearance="${esc(APPEARANCES.includes(n.appearance) ? n.appearance : 'card')}" data-state="${s.state}"${style ? ` style="${esc(style)}"` : ''}>${main}${summaryRow}${buttons}</div>`;
+    const summaryRow = variant === 'compact' && showState && s.secondary ? `<div class="hat-l-summary"${tip(s.secondary)}>${esc(s.secondary)}</div>` : '';
+    // Compact only: the notice wraps (whole text visible); button and tile keep it in the tool's tooltip.
+    const noticeRow = compact && s.notice ? `<p class="hat-l-notice" role="status">${esc(s.notice)}</p>` : '';
+    const buttons = actions.length ? `<div class="hat-l-actions">${actions.map(a => `<button type="button" data-hat-action="${esc(a.id)}" aria-label="${esc(a.label)}"${variant === 'button' || compact ? ` title="${esc(a.label)}"` : ''}${a.disabled ? ' disabled' : ''}>${a.icon ? `<ha-icon icon="${esc(a.icon)}" aria-hidden="true"></ha-icon>` : ''}<span class="hat-l-action-label">${esc(a.label)}</span></button>`).join('')}</div>`
+      : compact && Array.isArray(n.quick_actions) && n.quick_actions.length ? '<div class="hat-l-actions" data-hat-reserved aria-hidden="true"></div>' : '';
+    return `<div class="hat-l" data-variant="${variant}" data-appearance="${esc(APPEARANCES.includes(n.appearance) ? n.appearance : 'card')}" data-state="${s.state}"${style ? ` style="${esc(style)}"` : ''}>${main}${summaryRow}${noticeRow}${buttons}</div>`;
   }
   // The original DB1 tile API: one value, one secondary line, one action.
   function tileMarkup({icon, name, value, secondary, state, actionLabel} = {}, esc) {
@@ -707,6 +739,42 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     return out;
   }
 
+  // ---- missing entities -----------------------------------------------------
+  // Entities named in the card's own YAML: tap_entity and the entity of a
+  // more-info tap, hold or double tap. Statistic ids and tool options are the
+  // tool's business. Keys are config paths ('tap_entity', 'hold_action.entity').
+  const ENTITY_REF_LABEL = {tap_entity:'tap_entity', 'tap_target.entity':'tap_target', 'hold_action.entity':'hold_action', 'double_tap_action.entity':'double_tap_action'};
+  function entityRefs(raw) {
+    const out = [], c = raw && typeof raw === 'object' ? raw : {};
+    const add = (key, id) => { id = typeof id === 'string' ? id.trim() : ''; if (ENTITY_ID.test(id) && !out.some(ref => ref.id === id)) out.push({key, id}); };
+    add('tap_entity', c.tap_entity);
+    for (const key of ['tap_target', 'hold_action', 'double_tap_action']) if (c[key] && typeof c[key] === 'object' && !Array.isArray(c[key])) add(`${key}.entity`, c[key].entity);
+    return out;
+  }
+  // Nothing is reported before Home Assistant has sent its states.
+  function missingEntities(raw, hass) {
+    const states = hass?.states;
+    if (!states || typeof states !== 'object') return [];
+    let loaded = false; for (const _ in states) { loaded = true; break; }
+    return loaded ? entityRefs(raw).filter(ref => !own(states, ref.id)) : [];
+  }
+  // {short, line, long}: short heading, line for a button or tile, long text for
+  // the tooltip, the spoken label, Compact's notice and the full card. Each id is
+  // followed by the editor's label of its field in the user's language.
+  function missingEntityNotice(missing, options = {}) {
+    const list = Array.isArray(missing) ? missing.filter(ref => ref && typeof ref.id === 'string') : [];
+    const i = String(options.language || 'en').startsWith('pl') ? 1 : 0, t = (en, pl) => i ? pl : en;
+    const many = list.length > 1;
+    const short = many ? t('Entities not found', 'Nie znaleziono encji') : t('Entity not found', 'Nie znaleziono encji');
+    const line = many ? t('Missing entities', 'Brak encji') : t('Missing entity', 'Brak encji');
+    const field = key => { const text = LABELS[ENTITY_REF_LABEL[key]]?.[i]; return text ? text.charAt(0).toLocaleLowerCase(i ? 'pl' : 'en') + text.slice(1) : ''; };
+    const names = list.map(ref => field(ref.key) ? `${ref.id} (${field(ref.key)})` : ref.id).join(', ');
+    const help = options.admin === true
+      ? t('Edit this card and choose an existing entity in the visual editor, or correct the entity id in YAML.', 'Edytuj tę kartę i wybierz istniejącą encję w edytorze wizualnym albo popraw identyfikator encji w YAML.')
+      : t('Ask an administrator to update this card.', 'Poproś administratora o aktualizację tej karty.');
+    return {short, line, long:`${short}: ${names}. ${many ? t('They may have been renamed or removed.', 'Mogły zostać przemianowane lub usunięte.') : t('It may have been renamed or removed.', 'Mogła zostać przemianowana lub usunięta.')} ${help}`};
+  }
+
   // ---- registration -------------------------------------------------------
   // A resource loaded twice (HACS + manual, two dashboards) must not throw.
   function registerCardOnce(win, tag, ctor, customCardEntry) {
@@ -725,6 +793,7 @@ background:var(--hat-l-bg);border:var(--hat-l-border);border-radius:var(--hat-l-
     tapAction, fireTapAction, bindCardActions, fullConfigFor, showTitle, displayNameFor, defineFullCardDialog, openFullCardDialog, tabbableElements, tabTrapTarget, returnTarget,
     appearanceVars, renderSummary, renderCardSummary, tileMarkup,
     editorSchema, editorLabels, configForm, mergeEditorValue, registerCardOnce,
+    entityRefs, missingEntities, missingEntityNotice,
   };
 }
 // Node tests use the canonical factory; vendored cards keep it local.

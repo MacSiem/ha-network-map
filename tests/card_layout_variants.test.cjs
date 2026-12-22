@@ -312,3 +312,14 @@ test('registration is guarded when the resource loads twice', () => {
     assert.ok(dom.window.customElements.get('ha-network-map-editor'));
   } finally { dom.window.close(); }
 });
+
+// Card layout 1.0.4: a household member is offered no Scan button, and the
+// compact card keeps that row so it is as tall as the administrator's.
+test('compact keeps the empty action row for a household member and names cut-off lines', async () => {
+  const f = await fixture({ variant: 'compact' }, { admin: false });
+  try {
+    assert.equal(f.r.querySelector('[data-hat-action]'), null);
+    assert.ok(f.r.querySelector('.hat-l-actions[data-hat-reserved]'), 'the action row stays');
+    assert.equal(f.r.querySelector('.hat-l-line').getAttribute('title'), '24 devices online');
+  } finally { f.close(); }
+});
