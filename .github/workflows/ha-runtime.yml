@@ -33,7 +33,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install Home Assistant test harness
         run: |
-          pip install "pytest-homeassistant-custom-component==${{ matrix.harness }}"
+          pip install "pytest-homeassistant-custom-component==${{ matrix.harness }}" "habluetooth<10"
           # PyPI's newest prerelease harness still pins b4. Use its released
           # fixtures with the current official beta runtime, then assert it below.
           if [ '${{ matrix.core_override }}' = 'true' ]; then
