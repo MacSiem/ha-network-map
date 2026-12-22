@@ -34,7 +34,6 @@ from .const import (
     DATA_PANEL_REGISTERED,
     DATA_REFRESH_INTERVAL,
     DATA_SCANNER,
-    DATA_WS_REGISTERED,
     DEFAULT_REFRESH_INTERVAL_SECONDS,
     DOMAIN,
     MAX_REFRESH_INTERVAL_SECONDS,
@@ -90,7 +89,7 @@ def _lifecycle_lock(hass: HomeAssistant) -> asyncio.Lock:
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Register the services, independently of any config entry."""
+    """Register services and WebSocket commands, independently of any config entry."""
 
     async def _handle_scan(call: ServiceCall) -> None:
         """Service callback — trigger a server-side scan."""
@@ -105,6 +104,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         )
 
     async_register_admin_service(hass, DOMAIN, "scan", _handle_scan, schema=vol.Schema(SCAN_FIELDS))
+    async_register_commands(hass)
     return True
 
 
@@ -158,9 +158,8 @@ async def _async_setup_steps(
 ) -> None:
     """Set up one entry, noting how to undo each part this attempt creates.
 
-    Home Assistant itself runs ``entry.async_on_unload`` callbacks after a
-    failed setup. WebSocket commands and the static path cannot be removed; their
-    flags stay so a retry does not register them twice.
+    The static path cannot be removed; its flag stays so a retry does not
+    register it twice.
     """
     bucket = hass.data.setdefault(DOMAIN, {})
     undo.append(partial(_restore_bucket, bucket, dict(bucket)))
@@ -192,16 +191,6 @@ async def _async_setup_steps(
         # Counters come back from the saved scan: read the device list now
         # (no probe), and again once every integration has started.
         await scanner.async_refresh_device_list()
-        if not hass.is_running:
-            async def _refresh_after_start(_hass: HomeAssistant) -> None:
-                await scanner.async_refresh_device_list()
-
-            entry.async_on_unload(async_at_started(hass, _refresh_after_start))
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-
-    if not bucket.get(DATA_WS_REGISTERED):
-        async_register_commands(hass)
-        bucket[DATA_WS_REGISTERED] = True
 
     if not bucket.get(DATA_FRONTEND_REGISTERED) or bucket.get(DATA_FRONTEND_CLEANUP_PENDING):
         await async_register_static(hass)
@@ -217,6 +206,15 @@ async def _async_setup_steps(
 
     undo.append(partial(_async_unload_forwarded_platforms, hass, entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Subscribed last: after a failed setup Home Assistant 2025.2 does not run
+    # ``async_on_unload`` callbacks, so nothing below may be able to fail.
+    if scanner.last_scan_finished_at is not None and not hass.is_running:
+        async def _refresh_after_start(_hass: HomeAssistant) -> None:
+            await scanner.async_refresh_device_list()
+
+        entry.async_on_unload(async_at_started(hass, _refresh_after_start))
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 import pytest
 from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import Context
+from homeassistant.core import Context, CoreState
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
@@ -22,6 +22,7 @@ from custom_components.ha_network_map.const import CARD_URL, DATA_SCANNER, DOMAI
 from custom_components.ha_network_map.hidden_devices import HiddenDevices
 from custom_components.ha_network_map.notifications import NewDeviceNotifier
 from custom_components.ha_network_map.scan_history_store import ScanHistory
+from custom_components.ha_network_map.scanner import NetworkScanner
 from tests_ha.test_frontend import _setup
 
 LANGUAGE_LISTENER = "ha_network_map_panel_language_listener"
@@ -210,3 +211,71 @@ async def test_failed_setup_leaves_a_foreign_panel_alone(hass):
     with _failing(hass, "platforms"):
         assert not await hass.config_entries.async_setup(entry.entry_id)
     assert hass.data[frontend.DATA_PANELS][PANEL_URL_PATH].component_name == "iframe"
+
+
+COMMANDS = [
+    {"type": "ha_network_map/list_devices"},
+    {"type": "ha_network_map/list_devices", "include_hidden": True},
+    {"type": "ha_network_map/scan"},
+    {"type": "ha_network_map/status"},
+    {"type": "ha_network_map/scan_history"},
+    {"type": "ha_network_map/compare_scans"},
+    {"type": "ha_network_map/set_device_hidden", "device": "device:x", "hidden": True},
+    {"type": "ha_network_map/acknowledge_new_devices"},
+    {"type": "ha_network_map/notification_settings"},
+    {"type": "ha_network_map/set_notification_settings", "notifications": {"enabled": False}},
+    {"type": "ha_network_map/send_test_notification"},
+]
+OPEN_TO_EVERY_USER = ("list_devices", "status")
+
+
+@pytest.mark.parametrize("state", ["unloaded", "never_added"])
+async def test_websocket_commands_say_not_loaded_after_the_permission_check(
+    hass, hass_ws_client, hass_read_only_access_token, state
+):
+    if state == "unloaded":
+        entry = await _setup(hass)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    else:
+        assert await async_setup_component(hass, "http", {})
+        assert await async_setup_component(hass, DOMAIN, {})
+    admin = await hass_ws_client(hass)
+    household = await hass_ws_client(hass, hass_read_only_access_token)
+    for number, command in enumerate(COMMANDS, 1):
+        await admin.send_json({"id": number, **command})
+        error = (await admin.receive_json())["error"]
+        assert (command["type"], error["code"]) == (command["type"], "entry_not_loaded")
+        assert (error["translation_domain"], error["translation_key"]) == (DOMAIN, "entry_not_loaded")
+
+        await household.send_json({"id": number, **command})
+        code = (await household.receive_json())["error"]["code"]
+        open_read = command["type"].split("/")[1] in OPEN_TO_EVERY_USER and not command.get("include_hidden")
+        assert (command["type"], code) == (command["type"], "entry_not_loaded" if open_read else "unauthorized")
+
+
+async def test_failed_setup_leaves_no_start_subscription(hass):
+    """With a saved scan, a start-up refresh is subscribed only by a setup that succeeds."""
+    resources, entry = await _prepare(hass)
+    unsubscribe = Mock()
+    subscribe = Mock(return_value=unsubscribe)
+    hass.set_state(CoreState.not_running)
+    try:
+        with patch.object(NetworkScanner, "last_scan_finished_at", PropertyMock(return_value=1.0)), \
+             patch.object(NetworkScanner, "async_refresh_device_list", AsyncMock()), \
+             patch.object(integration, "async_at_started", subscribe), _failing(hass, "panel"):
+            assert not await hass.config_entries.async_setup(entry.entry_id)
+    finally:
+        hass.set_state(CoreState.running)
+    assert subscribe.call_count == unsubscribe.call_count
+
+    # A successful retry while Home Assistant is still starting does subscribe.
+    hass.set_state(CoreState.not_running)
+    subscribe.reset_mock()
+    try:
+        with patch.object(NetworkScanner, "last_scan_finished_at", PropertyMock(return_value=1.0)), \
+             patch.object(NetworkScanner, "async_refresh_device_list", AsyncMock()), \
+             patch.object(integration, "async_at_started", subscribe):
+            assert await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        hass.set_state(CoreState.running)
+    subscribe.assert_called_once()

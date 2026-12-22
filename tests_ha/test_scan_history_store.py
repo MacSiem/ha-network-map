@@ -41,7 +41,7 @@ async def test_private_history_requires_admin_and_unloaded_read_errors(hass,hass
     ws.async_register_commands(hass)
     await admin.send_json({"id":1,"type":"ha_network_map/scan_history"})
     reply=await admin.receive_json();assert reply["success"] is False
-    assert reply["error"]["code"]=="history_unavailable"
+    assert reply["error"]["code"]=="entry_not_loaded"
 
 async def test_non_admin_cannot_read_private_history(hass,hass_ws_client):
     ws.async_register_commands(hass)

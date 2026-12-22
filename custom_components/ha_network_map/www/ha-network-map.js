@@ -1791,7 +1791,8 @@ function nmSummary(hass, config = {}, local = {}) {
   const issue = issueKey === 'no_network' ? (pl ? 'Nie można skanować: brak trasy do sieci' : 'Cannot scan: no route to your network')
     : issueKey === 'scan_blocked' ? (pl ? 'Nie można skanować: połączenia są blokowane' : 'Cannot scan: connections are blocked') : '';
   const parts = [];
-  if (local.error) parts.push(pl ? 'Skanowanie nie powiodło się' : 'Scan failed');
+  if (local.notLoaded) parts.push(pl ? 'Mapa sieci nie jest załadowana' : 'Network Map is not loaded');
+  else if (local.error) parts.push(pl ? 'Skanowanie nie powiodło się' : 'Scan failed');
   if (issue && !scanning) parts.push(issue);
   if (newCount) parts.push(`${newCount} ${nmPlural(pl, newCount, pl ? { one: 'nowe', few: 'nowe', many: 'nowych' } : { one: 'new', other: 'new' })}`);
   if (unidentified) parts.push(`${unidentified} ${nmPlural(pl, unidentified, pl ? { one: 'nieznane', few: 'nieznane', many: 'nieznanych' } : { one: 'unknown', other: 'unknown' })}`);
@@ -1811,10 +1812,9 @@ function nmSummary(hass, config = {}, local = {}) {
   return { icon: issue && !scanning ? 'mdi:lan-disconnect' : warn ? 'mdi:lan-pending' : scanning ? 'mdi:radar' : 'mdi:lan', name, value, secondary: parts.join(' · '),
     state: local.error ? 'error' : warn ? 'warn' : total === null ? 'idle' : 'ok', actions };
 }
-// Consumer styles for the small sizes: state tint like the owner's dashboard buttons.
+// Consumer styles for the small sizes. The warn and error tint comes from the card layout module.
 const NM_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
 [data-nm-small]{block-size:100%}
-.hat-l[data-state=warn]:not([style*="--hat-l-accent"]),.hat-l[data-state=error]:not([style*="--hat-l-accent"]){background:color-mix(in srgb,var(--hat-l-state) 22%,var(--hat-l-bg))}
 @container (min-width:300px){.hat-l[data-variant=button] .hat-l-actions button[data-nm-short]{inline-size:auto;block-size:30px;min-inline-size:44px;padding:0 10px;gap:4px;border-radius:var(--ha-tools-action-radius,999px);font-size:12px;font-weight:600;--mdc-icon-size:16px}.hat-l[data-variant=button] .hat-l-actions button[data-nm-short]::after{content:attr(data-nm-short)}}`;
 // Short text for the pill sub-button of a wide button; the full label stays the accessible name.
 const NM_SHORT_LABELS = { scan: { en: 'Scan', pl: 'Skanuj' } };
@@ -2110,11 +2110,11 @@ class HaNetworkMap extends HTMLElement {
     const hass = this._hass;
     this._smallScan = { pending: true, error: false, timer: null };
     this._renderSmall();
-    let failed = false;
+    let failed = false, notLoaded = false;
     try { await hass.callWS({ type: 'ha_network_map/scan' }); }
-    catch (_) { failed = true; }
+    catch (err) { failed = true; notLoaded = err?.code === 'entry_not_loaded'; }
     if (!this._isSmall()) { this._smallScan = null; return !failed; }
-    this._smallScan = { pending: false, error: failed, timer: failed ? setTimeout(() => { this._smallScan = null; if (this._isSmall()) this._renderSmall(); }, 15000) : null };
+    this._smallScan = { pending: false, error: failed, notLoaded, timer: failed ? setTimeout(() => { this._smallScan = null; if (this._isSmall()) this._renderSmall(); }, 15000) : null };
     this._renderSmall();
     return !failed;
   }
@@ -2127,7 +2127,7 @@ class HaNetworkMap extends HTMLElement {
       this._lastSmallHtml = null;
     }
     const host = root.querySelector('[data-nm-small]');
-    const summary = nmSummary(this._hass, this.config, { pending: this._smallScan?.pending === true, error: this._smallScan?.error === true });
+    const summary = nmSummary(this._hass, this.config, { pending: this._smallScan?.pending === true, error: this._smallScan?.error === true, notLoaded: this._smallScan?.notLoaded === true });
     const html = nmShortLabels(LAYOUT.renderSummary(this._layout, summary, _nmEscAttr), this._lang === 'pl');
     if (html === this._lastSmallHtml) return;
     const active = root.activeElement, focusAction = active?.dataset?.hatAction, focusOpen = active?.hasAttribute?.('data-hat-open');
@@ -2482,6 +2482,7 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _scanMessage(code) {
+    if (code === 'entry_not_loaded') return this._notLoadedMessage();
     const pl = this._lang === 'pl';
     const messages = {
       unauthorized: ['Administrator permission is required. Try again after checking permissions.', 'Wymagane są uprawnienia administratora. Sprawdź uprawnienia i spróbuj ponownie.'],
@@ -2498,7 +2499,7 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _scanFailureCode(error) {
-    return ['unknown_command', 'unauthorized', 'scan_failed', 'list_failed'].includes(error?.code)
+    return ['unknown_command', 'unauthorized', 'scan_failed', 'list_failed', 'entry_not_loaded'].includes(error?.code)
       ? error.code : 'unconfirmed';
   }
 
@@ -2563,7 +2564,7 @@ class HaNetworkMap extends HTMLElement {
     } catch (e) {
       if (!currentScan()) return;
       const code = this._scanFailureCode(e);
-      this._scanAction = { state: ['unauthorized', 'unknown_command'].includes(code) ? 'error' : 'unconfirmed', reason: code };
+      this._scanAction = { state: ['unauthorized', 'unknown_command', 'entry_not_loaded'].includes(code) ? 'error' : 'unconfirmed', reason: code };
     } finally {
       this._scanTransportPending = false;
       if (!currentScan()) return;
@@ -2708,7 +2709,7 @@ class HaNetworkMap extends HTMLElement {
       } catch (e) {
         if (!current()) return false;
         this._listError = true;
-        this._scanError = ['unknown_command', 'unauthorized'].includes(e?.code) ? e.code : 'list_failed';
+        this._scanError = ['unknown_command', 'unauthorized', 'entry_not_loaded'].includes(e?.code) ? e.code : 'list_failed';
         return true;
       } finally {
         if (this._readRequest === request) {
@@ -2737,8 +2738,9 @@ class HaNetworkMap extends HTMLElement {
       await this._hass.callWS({ type: 'ha_network_map/acknowledge_new_devices', devices: ids });
       if (automatic) this._newDevicesChecked = true;
       else this._newDevices = [];
-    } catch (_) {
+    } catch (err) {
       // The list stays; the administrator can try again.
+      if (err?.code === 'entry_not_loaded') this._scanError = err.code;
     } finally {
       this._ackInFlight = false;
       if (!this._disconnected) this._doRender();
@@ -2908,7 +2910,7 @@ class HaNetworkMap extends HTMLElement {
     request.promise = Promise.race([transport,expired]).catch(error => {
       if (!current()) return false;
       this._comparison.state = error.code === 'cancelled' ? 'not_checked' : 'error';
-      this._comparison.error = ['deadline','unauthorized','unknown_command','history_unavailable','invalid_response'].includes(error?.code) ? error.code : 'read_failed';
+      this._comparison.error = ['deadline','unauthorized','unknown_command','history_unavailable','invalid_response','entry_not_loaded'].includes(error?.code) ? error.code : 'read_failed';
       return true;
     }).finally(() => {
       clearTimeout(timeoutId);
@@ -2925,6 +2927,7 @@ class HaNetworkMap extends HTMLElement {
   }
 
   _comparisonReason(reason) {
+    if (reason === 'entry_not_loaded') return this._notLoadedMessage();
     const text = {
       no_ip:['No IP; target skipped','Brak IP; cel pominięty'], public_ip:['Public IP skipped by policy','Publiczny IP pominięty zgodnie z ustawieniem'], device_cap:['Device limit reached','Osiągnięto limit urządzeń'], zeroconf_cap:['Zeroconf cache limit','Limit cache Zeroconf'], dhcp_cap:['DHCP cache limit','Limit cache DHCP'], zeroconf_unreadable:['Zeroconf cache unreadable','Nie udało się odczytać cache Zeroconf'], dhcp_unreadable:['DHCP cache unreadable','Nie udało się odczytać cache DHCP'], unknown_identity:['Missing or ambiguous identity','Brakująca lub niejednoznaczna tożsamość'], missing_pair:['Two saved scans needed','Potrzebne dwa zapisane skany'], method_mismatch:['Different scan methods','Różne metody skanowania'], scope_mismatch:['Different configured scopes','Różne skonfigurowane zakresy'], mode_mismatch:['Different modes','Różne tryby'], caps_mismatch:['Different limits','Różne limity'], invalid_order:['Select an earlier baseline','Wybierz wcześniejszy skan'], selection_expired:['Selected scan expired','Wybrany skan wygasł'], offline:['Browser offline. Read again when connected.','Przeglądarka offline. Odczytaj ponownie po połączeniu.'], connection:['HA connection unavailable','Brak połączenia z HA'], deadline:['Read deadline reached; no retry was sent','Przekroczono czas odczytu; nie wysłano kolejnej próby'], unauthorized:['History requires administrator permission','Historia wymaga uprawnień administratora'], role:['History requires administrator permission','Historia wymaga uprawnień administratora'], unknown_command:['Update the Network Map integration to read history','Zaktualizuj integrację Network Map, aby odczytać historię'], history_unavailable:['Saved history unavailable','Zapisana historia niedostępna'], invalid_response:['Invalid history response','Nieprawidłowa odpowiedź historii'], context_changed:['Context changed. Read again.','Kontekst się zmienił. Odczytaj ponownie.'], read_failed:['Could not read saved scans','Nie udało się odczytać zapisanych skanów']
     };
@@ -3004,6 +3007,13 @@ class HaNetworkMap extends HTMLElement {
   _categoryLabel(category) {
     const keys = { Phone: 'categoryPhone', Tablet: 'categoryTablet', Computer: 'categoryComputer', Router: 'categoryRouter', Camera: 'categoryCamera', 'Smart Home': 'categorySmartHome', Media: 'categoryMedia', Other: 'categoryOther' };
     return keys[category] ? this._t(keys[category]) : category;
+  }
+
+  // Same wording as the integration's `entry_not_loaded` translation.
+  _notLoadedMessage() {
+    return (this._lang === 'pl')
+      ? 'Mapa sieci nie jest załadowana. Dodaj albo włącz integrację w Ustawienia → Urządzenia oraz usługi i spróbuj ponownie.'
+      : 'Network Map is not loaded. Add or enable the integration in Settings → Devices & services, then try again.';
   }
 
   _integrationMissingHint() {
@@ -3210,7 +3220,7 @@ class HaNetworkMap extends HTMLElement {
     // show_header: false drops the title row (and its Rescan button); the tabs stay.
     if (this._layout?.show_header === false) segments.shift();
     if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
-    if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._t('hiddenSaveFailed')) + '</div>']);
+    if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._hiddenError === 'entry_not_loaded' ? this._notLoadedMessage() : this._t('hiddenSaveFailed')) + '</div>']);
     const undo = this._undoHideHtml();
     if (undo) segments.push(['undo', undo]);
     const newDevices = this._newDevicesHtml();
@@ -3431,9 +3441,9 @@ class HaNetworkMap extends HTMLElement {
     this._doRender();
     try {
       await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: undo.id, hidden: false });
-    } catch (_) {
+    } catch (err) {
       undo.inFlight = false;
-      this._hiddenError = true;
+      this._hiddenError = err?.code === 'entry_not_loaded' ? err.code : true;
       if (this._undoHide === undo) this._doRender();
       return;
     }
@@ -3926,7 +3936,7 @@ class HaNetworkMap extends HTMLElement {
         await this._hass.callWS({ type: 'ha_network_map/set_device_hidden', device: id, hidden: hide });
       } catch (err) {
         this._hideInFlight = false;
-        this._hiddenError = true;
+        this._hiddenError = err?.code === 'entry_not_loaded' ? err.code : true;
         hideDevice.disabled = false;
         this._doRender();
         return;

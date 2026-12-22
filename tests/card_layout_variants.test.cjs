@@ -323,3 +323,39 @@ test('compact keeps the empty action row for a household member and names cut-of
     assert.equal(f.r.querySelector('.hat-l-line').getAttribute('title'), '24 devices online');
   } finally { f.close(); }
 });
+
+test('warn and error small cards use the tint of the card layout module, with no own background', async () => {
+  const f = await fixture({ variant: 'tile' }, { stateOptions: { newState: 'on', newCount: 1 } });
+  try {
+    assert.equal(f.r.querySelector('.hat-l').dataset.state, 'warn');
+    const css = f.r.querySelector('style').textContent;
+    const own = css.slice(css.indexOf(':host{display:block;block-size:100%'));
+    assert.ok(own.startsWith(':host'), 'consumer styles found');
+    assert.doesNotMatch(own, /data-state=(?:warn|error)[^{}]*\{[^}]*background/);
+    assert.match(css, /--ha-tools-warn-tint/);
+  } finally { f.close(); }
+});
+
+// Every WebSocket command answers entry_not_loaded while no entry is loaded.
+for (const [language, expected, short] of [
+  ['en', 'Network Map is not loaded. Add or enable the integration', 'Network Map is not loaded'],
+  ['pl', 'Mapa sieci nie jest załadowana. Dodaj albo włącz integrację', 'Mapa sieci nie jest załadowana'],
+]) test(`the card says in plain words that the integration is not loaded (${language})`, async () => {
+  const notLoaded = async () => { throw { code: 'entry_not_loaded', message: 'Network Map is not loaded' }; };
+  const full = await fixture({}, { language });
+  try {
+    full.hass.callWS = notLoaded;
+    await full.card._reloadFromApi();
+    full.card._doRender();
+    assert.ok(full.r.querySelector('[data-nm-seg="error"]').textContent.includes(expected));
+    await full.card._scanAllSubnets();
+    full.card._doRender();
+    assert.ok(full.r.querySelector('#scanActionResult').textContent.includes(expected));
+    assert.ok(full.card._comparisonReason('entry_not_loaded').startsWith(expected));
+  } finally { full.close(); }
+  const small = await fixture({ variant: 'tile' }, { language, scan: notLoaded });
+  try {
+    await small.card._runSmallAction('scan');
+    assert.ok(small.r.querySelector('.hat-l-line').textContent.includes(short));
+  } finally { small.close(); }
+});

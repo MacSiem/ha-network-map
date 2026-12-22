@@ -4,6 +4,8 @@
 
 - The **Scan network** action stays available when Network Map is not loaded (for example while it is reloading), so automations that use it stay valid. Running it then shows a clear message in English or Polish.
 - Fixed: if Network Map failed to start, it could leave its sidebar entry or card behind. It now cleans up, so **Reload** can start it again.
+- Small card sizes: warning and error cards now use the same background colour as other HA Tools cards.
+- While Network Map is not loaded, the card says so in English or Polish instead of showing a general error.
 - Compact card: it has the same height for every user, and a line that is cut off shows in full when you hover over it.
 
 ## 5.4.3 (2026-12-17)

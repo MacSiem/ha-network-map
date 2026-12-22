@@ -16,6 +16,7 @@ which actively probes the network, history reads and ``set_device_hidden``):
 from __future__ import annotations
 
 import logging
+from functools import wraps
 from typing import Any
 
 import voluptuous as vol
@@ -59,6 +60,30 @@ def _scanner(hass: HomeAssistant) -> NetworkScanner:
     return hass.data[DOMAIN][DATA_SCANNER]
 
 
+NOT_LOADED_MESSAGE = "Network Map is not loaded"
+
+
+def _require_loaded(handler):
+    """Answer ``entry_not_loaded`` while no config entry is loaded.
+
+    Apply below ``require_admin`` so permissions are checked first.
+    """
+
+    @wraps(handler)
+    async def wrapper(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+        # A non-administrator asking for hidden devices is refused by the handler.
+        refused = msg.get("include_hidden") and not connection.user.is_admin
+        if refused or DATA_SCANNER in hass.data.get(DOMAIN, {}):
+            await handler(hass, connection, msg)
+            return
+        connection.send_error(
+            msg["id"], "entry_not_loaded", NOT_LOADED_MESSAGE,
+            translation_key="entry_not_loaded", translation_domain=DOMAIN,
+        )
+
+    return wrapper
+
+
 def _notifier(hass: HomeAssistant):
     return hass.data.get(DOMAIN, {}).get(DATA_NOTIFIER)
 
@@ -89,6 +114,7 @@ def _refresh_interval(hass: HomeAssistant) -> int:
 # scan stays admin-only — it actively probes the network. Only an
 # administrator may ask for hidden devices (to manage them).
 @websocket_api.async_response
+@_require_loaded
 async def _ws_list(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -133,6 +159,7 @@ async def _ws_list(
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_set_hidden(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -172,6 +199,7 @@ async def _ws_set_hidden(
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_scan(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -196,6 +224,7 @@ async def _ws_scan(
     {vol.Required("type"): "ha_network_map/status"}
 )
 @websocket_api.async_response
+@_require_loaded
 async def _ws_status(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -209,6 +238,7 @@ async def _ws_status(
 @websocket_api.websocket_command({vol.Required("type"): "ha_network_map/scan_history"})
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_history(hass, connection, msg):
     """Private persisted metadata; memory-only read, no probe or Store write."""
     history = hass.data.get(DOMAIN,{}).get("scan_history")
@@ -225,6 +255,7 @@ async def _ws_history(hass, connection, msg):
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_compare(hass,connection,msg):
     """Compare already validated measurements without refreshing devices."""
     history = hass.data.get(DOMAIN,{}).get("scan_history")
@@ -239,6 +270,7 @@ async def _ws_compare(hass,connection,msg):
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_acknowledge(hass, connection, msg):
     """Mark announced new devices (all, or the listed ones) as checked."""
     notifier = _notifier(hass)
@@ -259,6 +291,7 @@ def _settings_reply(hass) -> dict[str, Any]:
 @websocket_api.websocket_command({vol.Required("type"): "ha_network_map/notification_settings"})
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_notification_settings(hass, connection, msg):
     """Current new-device notification settings and the notify services to choose from."""
     connection.send_result(msg["id"], _settings_reply(hass))
@@ -270,6 +303,7 @@ async def _ws_notification_settings(hass, connection, msg):
 })
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_set_notification_settings(hass, connection, msg):
     """Switch new-device notifications on or off and choose phones (notify.<service>)."""
     entry = _entry(hass)
@@ -290,6 +324,7 @@ async def _ws_set_notification_settings(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "ha_network_map/send_test_notification"})
 @websocket_api.require_admin
 @websocket_api.async_response
+@_require_loaded
 async def _ws_send_test_notification(hass, connection, msg):
     """Send one test notification through the saved channels."""
     notifier = _notifier(hass)
