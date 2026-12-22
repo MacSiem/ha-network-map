@@ -7,6 +7,7 @@
 - Small card sizes: warning and error cards now use the same background colour as other HA Tools cards.
 - While Network Map is not loaded, the card says so in English or Polish instead of showing a general error.
 - Compact card: it has the same height for every user, and a line that is cut off shows in full when you hover over it.
+- Light and dark theme: status texts, error messages, counts, the active tab, search hints and buttons under the pointer have stronger contrast, so they are easy to read.
 
 ## 5.4.3 (2026-12-17)
 

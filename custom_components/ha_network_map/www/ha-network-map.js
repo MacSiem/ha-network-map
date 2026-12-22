@@ -933,6 +933,11 @@ const HA_NETWORK_MAP_BENTO_CSS = `
   --bento-info: #06b6d4;
   --bento-info-light: rgba(6, 182, 212, 0.10);
   --bento-info-border: rgba(6, 182, 212, 0.25);
+  /* Text needs 4.5:1 on the light tints; the fills and borders keep the bright colours. */
+  --primary-text: #4f46e5;
+  --success-text: #047857;
+  --warning-text: #92400e;
+  --error-text: #b91c1c;
 
   /* Theme */
   --bento-bg:     var(--primary-background-color, #fafaf9);
@@ -1008,6 +1013,10 @@ const HA_NETWORK_MAP_BENTO_CSS = `
     --bento-info:    #22d3ee;
     --bento-info-light:     rgba(34, 211, 238, 0.12);
     --bento-info-border:    rgba(34, 211, 238, 0.30);
+    --primary-text: var(--bento-primary);
+    --success-text: var(--bento-success);
+    --warning-text: var(--bento-warning);
+    --error-text: var(--bento-error);
     --bento-shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
     --bento-shadow-md: 0 4px 12px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.2);
     --bento-shadow-lg: 0 24px 48px -12px rgba(0,0,0,0.6), 0 12px 24px -8px rgba(0,0,0,0.3);
@@ -1089,7 +1098,7 @@ const HA_NETWORK_MAP_BENTO_CSS = `
 }
 .tab.active, .tab-btn.active, .tab-button.active, .dtab.active {
   background: var(--bento-card) !important;
-  color: var(--bento-primary) !important;
+  color: var(--primary-text) !important;
   box-shadow: var(--bento-shadow-sm) !important;
   font-weight: 700 !important;
 }
@@ -1278,7 +1287,7 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--bento-primary);
   box-shadow: 0 0 0 4px var(--bento-primary-light);
 }
-input::placeholder, textarea::placeholder { color: var(--bento-text-muted); }
+input::placeholder, textarea::placeholder { color: var(--bento-text-secondary); }
 
 /* ── Code blocks ─────────────────────────────── */
 code {
@@ -3219,8 +3228,8 @@ class HaNetworkMap extends HTMLElement {
     ];
     // show_header: false drops the title row (and its Rescan button); the tabs stay.
     if (this._layout?.show_header === false) segments.shift();
-    if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
-    if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--bento-error);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._hiddenError === 'entry_not_loaded' ? this._notLoadedMessage() : this._t('hiddenSaveFailed')) + '</div>']);
+    if (this._scanError) segments.push(['error', '<div data-nm-seg="error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--error-text);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">⚠️ ' + ui.statusHtml('error') + ' ' + _esc(this._scanMessage(this._scanError)) + (this._listError ? ' <button type="button" class="rb" id="retryDevices">' + this._t('retry') + '</button>' : '') + '</div>']);
+    if (this._hiddenError) segments.push(['hidden-error', '<div role="alert" data-nm-seg="hidden-error" style="margin:8px 12px;padding:10px 14px;background:var(--bento-error-light);color:var(--error-text);border:1px solid var(--bento-error-border);border-radius:var(--bento-radius-sm);font-size:13px;">' + ui.statusHtml('error') + ' ' + _esc(this._hiddenError === 'entry_not_loaded' ? this._notLoadedMessage() : this._t('hiddenSaveFailed')) + '</div>']);
     const undo = this._undoHideHtml();
     if (undo) segments.push(['undo', undo]);
     const newDevices = this._newDevicesHtml();
@@ -3379,7 +3388,7 @@ class HaNetworkMap extends HTMLElement {
     const sa = (c) => this.sortBy === c ? (this.sortDesc ? ' ▼' : ' ▲') : '';
     let rows = '';
     items.forEach((d, i) => {
-      const dot = d.reachable === true ? '<span style="color:#10B981">\u25CF</span>' : d.reachable === false ? '<span style="color:#EF4444">\u25CF</span>' : '<span style="color:#94A3B8">\u2014</span>';
+      const dot = d.reachable === true ? '<span style="color:var(--success-text)">\u25CF</span>' : d.reachable === false ? '<span style="color:#EF4444">\u25CF</span>' : '<span style="color:var(--bento-text-secondary)">\u2014</span>';
       rows += '<tr data-record-key="' + _esc(d.preferenceId) + '" data-record-name="' + _esc(d.name) + '" data-record-state="' + _esc(d.reachable == null ? this._t('unknownStatus') : d.reachable ? this._t('reachableStatus') : this._t('unreachableStatus')) + '" data-i="' + i + '"><td><button type="button" class="device-detail-button" id="device-detail-' + _esc(d.preferenceId) + '"><span class="di" aria-hidden="true">' + _esc(d.icon) + '</span><span class="dn">' + _esc(d.name) + '</span></button></td>' +
         '<td>' + _esc(this._categoryLabel(d.category)) + '</td>' +
         '<td class="mn">' + _esc(d.ip || '—') + '</td>' +
@@ -3659,7 +3668,7 @@ class HaNetworkMap extends HTMLElement {
       svg += '<text x="' + g._x + '" y="' + g._y + '"' +
         ' text-anchor="middle" dominant-baseline="central"' +
         ' font-size="11" font-weight="700" font-family="Inter,system-ui,sans-serif"' +
-        ' fill="' + catColor.fill + '">+' + g.count + '</text>';
+        ' fill="color-mix(in srgb,' + catColor.fill + ' 45%,var(--bento-text))">+' + g.count + '</text>';
       svg += '<text x="' + g._x + '" y="' + (g._y + SUMMARY_R + 11) + '"' +
         ' text-anchor="middle" font-size="9" font-family="Inter,system-ui,sans-serif"' +
         ' fill="var(--bento-text-secondary)">' + _esc(this._categoryLabel(g.category)) + '</text>';
@@ -3675,7 +3684,7 @@ class HaNetworkMap extends HTMLElement {
     const routerLabel = this._routerIp || (this._lang === 'pl' ? 'Mapa urządzeń' : 'Device map');
     svg += '<text x="' + cx + '" y="' + (cy + HUB_R + 12) + '"' +
       ' text-anchor="middle" font-size="9.5" font-weight="600"' +
-      ' font-family="SF Mono,Fira Code,monospace" fill="var(--bento-primary)">' +
+      ' font-family="SF Mono,Fira Code,monospace" fill="var(--primary-text)">' +
       _esc(routerLabel) + '</text>';
 
     svg += '</svg>';
@@ -3740,7 +3749,7 @@ class HaNetworkMap extends HTMLElement {
       this._subnets.forEach(subnet => {
         const isDefault = subnet === this._detectDefaultSubnet();
         h += '<div class="tree-item"><span class="tree-item-name">' + subnet + '.0/24</span>' +
-          (isDefault ? '<span style="font-size:10px;color:var(--bento-text-muted)">(' + this._t('defaultSubnet') + ')</span>' : '') +
+          (isDefault ? '<span style="font-size:10px;color:var(--bento-text-secondary)">(' + this._t('defaultSubnet') + ')</span>' : '') +
           '<button class="rb" style="float:right;font-size:11px" aria-label="' + (this._lang === 'pl' ? 'Usuń podsieć' : 'Remove subnet') + '" data-remove-subnet="' + subnet + '">✕</button>' +
           '</div>';
       });
@@ -4127,6 +4136,11 @@ class HaNetworkMap extends HTMLElement {
 #comparison { min-width:0;overflow-wrap:break-word; }
 /* Narrow cards: status pills never wrap; prose breaks only between words when possible. */
 .ht-result-state { white-space:nowrap;flex:0 0 auto; }
+/* The shared label colours are slightly too light on a tinted background. */
+.ht-result-state--success { color:#1e6b35; }
+.ht-result-state--partial { color:#835700; }
+.ht-result-state--unconfirmed { color:#9a4900; }
+.ht-result-state--error { color:#a81f1f; }
 .dr { flex-wrap:wrap;gap:4px 12px; }
 .dl { flex:0 1 auto;min-width:0; }
 .dv { flex:1 1 140px;min-width:0;overflow-wrap:break-word; }
@@ -4183,8 +4197,8 @@ class HaNetworkMap extends HTMLElement {
     '.tab-btn { padding: 10px 18px; border: none; background: transparent; cursor: pointer; ' +
     'font-size: 13px; font-weight: 500; color: var(--bento-text-secondary); ' +
     'border-bottom: 2px solid transparent; margin-bottom: -2px; white-space: nowrap; }' +
-    '.tab-btn:hover { color: var(--bento-primary); background: rgba(59,130,246,.08); }' +
-    '.tab-btn.active { color: var(--bento-primary); border-bottom-color: var(--bento-primary); ' +
+    '.tab-btn:hover { color: var(--primary-text); background: rgba(59,130,246,.08); }' +
+    '.tab-btn.active { color: var(--primary-text); border-bottom-color: var(--bento-primary); ' +
     'font-weight: 600; }' +
     '.stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); ' +
     'gap: 10px; margin-bottom: 16px; }' +
@@ -4193,9 +4207,9 @@ class HaNetworkMap extends HTMLElement {
     '.stat-mini .sv { font-size: 24px; font-weight: 700; color: var(--bento-text); }' +
     '.stat-mini .sl { font-size: 11px; color: var(--bento-text-secondary); ' +
     'text-transform: uppercase; margin-top: 2px; }' +
-    '.stat-mini.so .sv { color: var(--bento-success); }' +
-    '.stat-mini.sa .sv { color: var(--bento-warning); }' +
-    '.stat-mini.sz .sv { color: var(--bento-primary); }' +
+    '.stat-mini.so .sv { color: var(--success-text); }' +
+    '.stat-mini.sa .sv { color: var(--warning-text); }' +
+    '.stat-mini.sz .sv { color: var(--primary-text); }' +
     '.toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }' +
     '.si, .fs { padding: 8px 12px; border: 1.5px solid var(--bento-border); ' +
     'border-radius: var(--bento-radius-xs); font-size: 13px; background: var(--bento-card); ' +
@@ -4207,7 +4221,7 @@ class HaNetworkMap extends HTMLElement {
     'th { background: var(--bento-bg); color: var(--bento-text-secondary); font-size: 11px; ' +
     'font-weight: 600; text-transform: uppercase; padding: 10px 12px; text-align: left; ' +
     'border-bottom: 2px solid var(--bento-border); cursor: pointer; }' +
-    'th:hover { color: var(--bento-primary); }' +
+    'th:hover { color: var(--primary-text); }' +
     'td { padding: 10px 12px; border-bottom: 1px solid var(--bento-border); ' +
     'color: var(--bento-text); font-size: 13px; }' +
     'tr:hover td { background: rgba(59,130,246,.04); }' +
@@ -4228,14 +4242,14 @@ class HaNetworkMap extends HTMLElement {
     '.dc { float: right; background: none; border: 1px solid var(--bento-border); ' +
     'border-radius: var(--bento-radius-xs); padding: 4px 10px; cursor: pointer; ' +
     'color: var(--bento-text-secondary); font-size: 12px; }' +
-    '.dc:hover { background: var(--bento-error-light); color: var(--bento-error); }' +
+    '.dc:hover { background: var(--bento-error-light); color: var(--error-text); }' +
     '.pg { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; ' +
     'margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--bento-border); }' +
     '.pb { padding: 6px 12px; border: 1.5px solid var(--bento-border); ' +
     'background: var(--bento-card); color: var(--bento-text); border-radius: var(--bento-radius-xs); ' +
     'cursor: pointer; font-size: 12px; font-weight: 500; }' +
-    '.pb:hover:not(:disabled) { background: var(--bento-primary); color: #fff; ' +
-    'border-color: var(--bento-primary); }' +
+    '.pb:hover:not(:disabled) { background: var(--bento-primary-hover); color: #fff; ' +
+    'border-color: var(--bento-primary-hover); }' +
     '.pb:disabled { opacity: .4; cursor: not-allowed; }' +
     '.pi2 { font-size: 12px; color: var(--bento-text-secondary); }' +
     '.tree-view { margin: 0; }' +
@@ -4258,7 +4272,7 @@ class HaNetworkMap extends HTMLElement {
     '.rb { padding: 6px 14px; border: 1.5px solid var(--bento-border); ' +
     'border-radius: var(--bento-radius-xs); background: var(--bento-card); ' +
     'color: var(--bento-text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; }' +
-    '.rb:hover:not(:disabled) { background: var(--bento-primary); color: #fff; border-color: var(--bento-primary); }' +
+    '.rb:hover:not(:disabled) { background: var(--bento-primary-hover); color: #fff; border-color: var(--bento-primary-hover); }' +
     '.rb:disabled { opacity: .5; cursor: not-allowed; }' +
     '::-webkit-scrollbar { width: 6px; }' +
     '::-webkit-scrollbar-thumb { background: var(--bento-border); border-radius: 3px; }' +
