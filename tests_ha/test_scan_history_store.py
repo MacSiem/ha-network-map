@@ -11,31 +11,6 @@ NOW=datetime.now(timezone.utc).timestamp()
 def snapshot():
     return build_snapshot([],started=NOW-1,finished=NOW,ports=(80,),timeout=.7,max_concurrent=16,include_public_ips=False,discovered=0,eligible=0,skipped={},reasons=[])
 
-@pytest.fixture
-def hass_storage():
-    # The harness mocks all Store writes into a dict. Keep those mocks for HA
-    # registries/auth, but qualify this component's real on-disk write hook.
-    from homeassistant.helpers.storage import Store as HAStore
-    from pytest_homeassistant_custom_component.common import mock_storage
-    actual_write = HAStore._async_write_data
-    with mock_storage() as data:
-        mocked_write = HAStore._async_write_data
-        async def selected_write(store, *arguments):
-            if store.key == 'ha_network_map.scan_history':
-                await actual_write(store, *arguments)
-            else:
-                await mocked_write(store, *arguments)
-        with patch.object(HAStore, '_async_write_data', new=selected_write):
-            yield data
-
-@pytest.fixture(autouse=True)
-def isolated_history_config(hass, tmp_path):
-    # Every case owns its synthetic storage. A preserved corrupt fixture must
-    # not become the input of an unrelated restart/write test.
-    config = tmp_path / 'ha'
-    config.mkdir()
-    hass.config.config_dir = str(config)
-
 async def test_restart_reads_are_no_write_and_corrupt_future_payload_fail_closed(hass):
     for raw,expected in [(None,"empty"),({"schema":2,"snapshots":[snapshot()]},"ready"),({"schema":1,"scans":[snapshot()]},"migrated"),({"schema":999,"snapshots":[]},"unavailable"),({"schema":2,"snapshots":[{}]},"unavailable")]:
         store=AsyncMock();store.async_load.return_value=deepcopy(raw)

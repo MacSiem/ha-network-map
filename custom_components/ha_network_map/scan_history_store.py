@@ -18,9 +18,10 @@ from .scan_history import SCHEMA, MAX_BYTES, MAX_AGE, decode_history, retain, me
 class Store(HAStore):
     """Confirm writes; prevent HA's corrupt-file reset or envelope auto-migration.
 
-    HA's helper swallows WriteError and defers save during shutdown. Its
-    protected _async_write_data hook is isolated here and needs native QA
-    against the supported HA release. Comparison never calls these methods.
+    Only HA's public Store API is used. ``async_save`` logs write errors
+    instead of raising them and defers the write during shutdown, so a save
+    counts only when the file read back from disk holds the saved data.
+    Comparison never calls these methods.
     """
     def _check_envelope(self):
         # A single bounded descriptor read: never ask HA to reload/migrate or
@@ -52,18 +53,12 @@ class Store(HAStore):
     async def async_load(self):
         return await self.hass.async_add_executor_job(self._check_envelope)
 
-    async def _async_write_data(self, *arguments):
-        # Core2025.2 passes (path,data), current Core passes (data).
-        # Forward the exact supported call and confirm only actual completion.
-        await super()._async_write_data(*arguments)
-        self._write_confirmed = True
-
     async def async_save(self,data):
         if self.hass.state is CoreState.stopping:
             raise OSError("History capture skipped during shutdown")
-        self._write_confirmed = False
+        expected = json.loads(json.dumps(data,allow_nan=False))
         await super().async_save(data)
-        if not self._write_confirmed:
+        if await self.async_load() != expected:
             raise OSError("History write was not confirmed")
 
 class ScanHistory:

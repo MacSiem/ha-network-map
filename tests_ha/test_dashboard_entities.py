@@ -210,6 +210,9 @@ async def test_restart_shows_the_last_scan_result_until_the_next_scan(hass, hass
     before = {entity_id: hass.states.get(entity_id).state for entity_id in SCAN_RESULT}
     assert [before[entity_id] for entity_id in SCAN_RESULT[:3]] == ["3", "2", "1"]
 
+    # No saved scan (for example its file could not be written): only the values
+    # Home Assistant restores can come back.
+    Path(hass.config.path(".storage", "ha_network_map.scan_history")).unlink()
     await _restart(hass, entry)
     scanner = hass.data[DOMAIN][DATA_SCANNER]
     assert scanner.last_scan_finished_at is None
