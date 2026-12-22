@@ -147,13 +147,23 @@ def _is_foreign_copy(url: str) -> bool:
     return filename == CARD_FILENAME and not _is_ours(url)
 
 
-async def async_register_card(hass: HomeAssistant) -> str:
-    """Register a card without adopting any resource by its URL."""
+def _has_extra_js_url(hass: HomeAssistant, url: str) -> bool:
+    manager = hass.data.get(frontend.DATA_EXTRA_MODULE_URL)
+    return manager is not None and url in manager.urls
+
+
+async def async_register_card(hass: HomeAssistant, created: list[dict[str, str]] | None = None) -> str:
+    """Register a card without adopting any resource by its URL.
+
+    ``created`` collects what this call adds, for ``async_discard_card``.
+    """
     state = _ownership(hass)
     async with state.lock:
         url = versioned_card_url()
         resources = _resources(hass)
         if resources is None or not hasattr(resources, "async_create_item") or _lovelace_mode(hass) == "yaml":
+            if created is not None and not _has_extra_js_url(hass, url):
+                created.append({"extra_js_url": url})
             frontend.add_extra_js_url(hass, url)
             return "extra_js_url"
         if not getattr(resources, "loaded", True):
@@ -179,10 +189,12 @@ async def async_register_card(hass: HomeAssistant) -> str:
             for record in rest:
                 await _delete_owned(state, resources, owned, record)
             return "resource"
-        created = await resources.async_create_item({"res_type": "module", "url": url})
-        if not isinstance(created.get("id"), str) or not created["id"]:
+        item = await resources.async_create_item({"res_type": "module", "url": url})
+        if not isinstance(item.get("id"), str) or not item["id"]:
             raise ValueError("Lovelace did not return a created resource ID")
-        record = _receipt(created)
+        record = _receipt(item)
+        if created is not None:
+            created.append(record)
         try:
             await state.save([record])
         except Exception:
@@ -192,6 +204,24 @@ async def async_register_card(hass: HomeAssistant) -> str:
                 await resources.async_delete_item(record["id"])
             raise
         return "resource"
+
+
+async def async_discard_card(hass: HomeAssistant, created: list[dict[str, str]]) -> None:
+    """Remove only what one ``async_register_card`` call added (failed setup)."""
+    state = _ownership(hass)
+    async with state.lock:
+        for record in created:
+            if url := record.get("extra_js_url"):
+                if _has_extra_js_url(hass, url):
+                    frontend.remove_extra_js_url(hass, url)
+                continue
+            resources = _resources(hass)
+            if resources is None:
+                continue
+            # Already rolled back, or edited by the user since: leave it alone.
+            if any(item["id"] == record["id"] and _receipt(item) == record
+                   for item in resources.async_items()):
+                await _delete_owned(state, resources, await state.load(), record)
 
 
 async def async_unregister_card(hass: HomeAssistant) -> None:
@@ -279,3 +309,13 @@ def async_unregister_panel(hass: HomeAssistant) -> None:
     _stop_language_listener(hass)
     if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
         frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+
+
+def async_discard_panel(hass: HomeAssistant) -> None:
+    """Remove the panel after a failed setup, only if it is this integration's."""
+    panel = hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_URL_PATH)
+    custom = (getattr(panel, "config", None) or {}).get("_panel_custom") or {}
+    if custom.get("name") == CARD_ELEMENT:
+        async_unregister_panel(hass)
+    else:
+        _stop_language_listener(hass)

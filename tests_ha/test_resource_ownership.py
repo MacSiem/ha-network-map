@@ -183,7 +183,7 @@ async def test_cleanup_failure_keeps_receipt_and_frontend_flag_until_retry(hass)
     assert bucket[DATA_FRONTEND_REGISTERED]
     assert bucket[CLEANUP_PENDING]
     assert DATA_SCANNER not in bucket
-    assert not hass.services.has_service(DOMAIN, "scan")
+    assert hass.services.has_service(DOMAIN, "scan")
     assert not bucket.get(DATA_PANEL_REGISTERED)
     assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
     assert list(resources.async_items()) == before
@@ -228,7 +228,7 @@ async def test_real_config_entry_cleanup_failure_recovers_on_setup_then_unload(h
     assert bucket[DATA_FRONTEND_REGISTERED]
     assert bucket[CLEANUP_PENDING]
     assert DATA_SCANNER not in bucket
-    assert not hass.services.has_service(DOMAIN, "scan")
+    assert hass.services.has_service(DOMAIN, "scan")
     assert not bucket.get(DATA_PANEL_REGISTERED)
     assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
     assert list(resources.async_items()) == owned
@@ -253,7 +253,7 @@ async def test_real_config_entry_cleanup_failure_recovers_on_setup_then_unload(h
     assert not bucket.get(DATA_FRONTEND_REGISTERED)
     assert not bucket.get(CLEANUP_PENDING)
     assert DATA_SCANNER not in bucket
-    assert not hass.services.has_service(DOMAIN, "scan")
+    assert hass.services.has_service(DOMAIN, "scan")
     assert PANEL_URL_PATH not in hass.data[frontend.DATA_PANELS]
 
 

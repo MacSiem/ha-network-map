@@ -3,17 +3,26 @@
 Wires the :class:`NetworkScanner` and WebSocket handlers into Home
 Assistant, registers the bundled Lovelace card as a frontend resource,
 and exposes a ``ha_network_map.scan`` service so users can rescan from
-HA's automation engine just as easily as from the card UI.
+HA's automation engine just as easily as from the card UI. The service is
+registered once by ``async_setup`` and stays while the entry is unloaded.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
+from collections.abc import Callable
+from functools import partial
+from typing import Any
+
 import voluptuous as vol
 
+from homeassistant.components import frontend as ha_frontend
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.start import async_at_started
 
@@ -30,8 +39,10 @@ from .const import (
     DOMAIN,
     MAX_REFRESH_INTERVAL_SECONDS,
     MIN_REFRESH_INTERVAL_SECONDS,
+    PANEL_URL_PATH,
 )
 from .frontend import (
+    async_discard_card, async_discard_panel,
     async_register_card, async_register_panel, async_register_static,
     async_unregister_card, async_unregister_panel,
 )
@@ -46,6 +57,12 @@ _LOGGER = logging.getLogger(__name__)
 DATA_LIFECYCLE_LOCK = "ha_network_map_lifecycle_lock"
 DATA_FRONTEND_CLEANUP_PENDING = "_frontend_cleanup_pending"
 PLATFORMS = ["sensor", "binary_sensor", "button"]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+# hass.data keys one entry setup writes; a failed setup puts them back.
+_SETUP_KEYS = (
+    "scan_history", DATA_HIDDEN, DATA_REFRESH_INTERVAL, DATA_SCANNER, DATA_NOTIFIER,
+    DATA_PANEL_REGISTERED, DATA_FRONTEND_REGISTERED, DATA_FRONTEND_CLEANUP_PENDING,
+)
 
 
 def refresh_interval_from_options(options) -> int:
@@ -72,6 +89,25 @@ def _lifecycle_lock(hass: HomeAssistant) -> asyncio.Lock:
     return hass.data[DATA_LIFECYCLE_LOCK]
 
 
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Register the services, independently of any config entry."""
+
+    async def _handle_scan(call: ServiceCall) -> None:
+        """Service callback — trigger a server-side scan."""
+        scanner: NetworkScanner | None = hass.data.get(DOMAIN, {}).get(DATA_SCANNER)
+        if scanner is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="entry_not_loaded")
+        await scanner.scan(
+            ports=call.data.get("ports"),
+            timeout=call.data.get("timeout", 0.7),
+            max_concurrent=call.data.get("max_concurrent", 16),
+            include_public_ips=call.data.get("include_public_ips", False),
+        )
+
+    async_register_admin_service(hass, DOMAIN, "scan", _handle_scan, schema=vol.Schema(SCAN_FIELDS))
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the integration from a config entry."""
     async with _lifecycle_lock(hass):
@@ -79,9 +115,57 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Serialize setup with frontend cleanup."""
+    """Serialize setup with frontend cleanup; undo a setup that fails halfway."""
+    undo: list[Callable[[], Any]] = []
+    try:
+        await _async_setup_steps(hass, entry, undo)
+    except BaseException:
+        await _async_undo(undo)
+        raise
+    _LOGGER.debug("Network Map set up (entry_id=%s)", entry.entry_id)
+    return True
+
+
+async def _async_undo(undo: list[Callable[[], Any]]) -> None:
+    """Run the undo steps of a failed setup, newest first; one failure stops none."""
+    for step in reversed(undo):
+        try:
+            if inspect.isawaitable(result := step()):
+                await result
+        except Exception:  # noqa: BLE001 - the setup error is the one to report
+            _LOGGER.warning("Network Map cleanup after a failed setup was incomplete", exc_info=True)
+
+
+def _restore_bucket(bucket: dict[str, Any], before: dict[str, Any]) -> None:
+    for key in _SETUP_KEYS:
+        if key in before:
+            bucket[key] = before[key]
+        else:
+            bucket.pop(key, None)
+
+
+async def _async_unload_forwarded_platforms(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Unload platforms one by one: some may never have been set up."""
+    for platform in PLATFORMS:
+        try:
+            await hass.config_entries.async_unload_platforms(entry, [platform])
+        except ValueError:  # "Config entry was never loaded" on older cores
+            _LOGGER.debug("Platform %s was not loaded", platform)
+
+
+async def _async_setup_steps(
+    hass: HomeAssistant, entry: ConfigEntry, undo: list[Callable[[], Any]]
+) -> None:
+    """Set up one entry, noting how to undo each part this attempt creates.
+
+    Home Assistant itself runs ``entry.async_on_unload`` callbacks after a
+    failed setup. WebSocket commands and the static path cannot be removed; their
+    flags stay so a retry does not register them twice.
+    """
     bucket = hass.data.setdefault(DOMAIN, {})
+    undo.append(partial(_restore_bucket, bucket, dict(bucket)))
     history = ScanHistory(hass)
+    undo.append(history.async_close)
     await history.async_load()
     bucket["scan_history"] = history
     hidden = HiddenDevices(hass)
@@ -89,6 +173,7 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
     bucket[DATA_HIDDEN] = hidden
     bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
     scanner = NetworkScanner(hass, history=history, hidden=hidden)
+    undo.append(scanner.close)
     bucket[DATA_SCANNER] = scanner
     # 5.4.3: a Home Assistant notification when a scan finds new devices.
     notifier = NewDeviceNotifier(hass, lambda: notification_settings(dict(entry.options)))
@@ -97,6 +182,7 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
         baseline = history.event_baseline()
         return history.known_identities() | (baseline[0] if baseline else frozenset())
 
+    undo.append(notifier.close)
     await notifier.async_load(_known_devices)
     bucket[DATA_NOTIFIER] = notifier
     scanner.on_new_devices = notifier.schedule
@@ -119,28 +205,18 @@ async def _async_setup_entry_locked(hass: HomeAssistant, entry: ConfigEntry) -> 
 
     if not bucket.get(DATA_FRONTEND_REGISTERED) or bucket.get(DATA_FRONTEND_CLEANUP_PENDING):
         await async_register_static(hass)
-        await async_register_card(hass)
+        created: list[dict[str, str]] = []
+        undo.append(partial(async_discard_card, hass, created))
+        await async_register_card(hass, created)
         bucket[DATA_FRONTEND_REGISTERED] = True
         bucket.pop(DATA_FRONTEND_CLEANUP_PENDING, None)
     if not bucket.get(DATA_PANEL_REGISTERED):
+        if PANEL_URL_PATH not in hass.data.get(ha_frontend.DATA_PANELS, {}):
+            undo.append(partial(async_discard_panel, hass))
         bucket[DATA_PANEL_REGISTERED] = await async_register_panel(hass)
 
+    undo.append(partial(_async_unload_forwarded_platforms, hass, entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    async def _handle_scan(call: ServiceCall) -> None:
-        """Service callback — trigger a server-side scan."""
-        scanner: NetworkScanner = hass.data[DOMAIN][DATA_SCANNER]
-        await scanner.scan(
-            ports=call.data.get("ports"),
-            timeout=call.data.get("timeout", 0.7),
-            max_concurrent=call.data.get("max_concurrent", 16),
-            include_public_ips=call.data.get("include_public_ips", False),
-        )
-
-    async_register_admin_service(hass, DOMAIN, "scan", _handle_scan, schema=vol.Schema(SCAN_FIELDS))
-
-    _LOGGER.debug("Network Map set up (entry_id=%s)", entry.entry_id)
-    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -148,7 +224,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async with _lifecycle_lock(hass):
         if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
             return False
-        hass.services.async_remove(DOMAIN, "scan")
         bucket = hass.data.get(DOMAIN, {})
         scanner = bucket.pop(DATA_SCANNER, None)
         if scanner is not None:
@@ -164,7 +239,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if bucket.pop(DATA_PANEL_REGISTERED, False):
             async_unregister_panel(hass)
         if bucket.get(DATA_FRONTEND_REGISTERED):
-            # Service, scanner and panel are unloaded. Retain the receipt and
+            # Scanner and panel are unloaded. Retain the receipt and
             # retry frontend cleanup on next setup, without FAILED_UNLOAD.
             try:
                 await async_unregister_card(hass)
