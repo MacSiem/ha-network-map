@@ -1,7 +1,7 @@
 {
   "canonical_source": "shared/ha-tools-ui.js",
   "canonical_source_sha256": "2c39772dd10de708e6c133b3bfaa4b3466b3298d85989df762ebfdcf249aa3a7",
-  "upstream_read_only_source": "/Volumes/Samsung_SSD/dev/repos/ha-config-auditor/shared/ha-tools-ui.js",
+  "upstream_read_only_source": "ha-config-auditor/shared/ha-tools-ui.js",
   "runtime": "custom_components/ha_network_map/www/ha-network-map.js",
   "factory_bytes_sha256": "4e196e8202f02b07db87fd0a5dbf04da9818622450d490f2213f16af27e0a8a2",
   "runtime_factory_start_byte": 246,
