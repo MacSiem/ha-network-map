@@ -191,11 +191,13 @@ async def _async_setup_steps(
     # A device announced earlier is known, also when 5.4.3 announced it and no
     # saved scan contains it any more.
     scans, remembered = history.saved_scans(), set(notifier.remembered_ids())
-    # Listed by a saved scan but silent so far: still new once it answers. The
-    # announcement memory may hold it only because an upgrade found it in a scan;
-    # when devices or scans were lost, that memory is the better evidence.
-    waiting = history.known_identities() - (known.baseline[0] if known.baseline else frozenset())
-    if not known.identities_lost and not known.scans_missed:
+    # Listed by a saved scan but silent so far: still new once it answers. Without
+    # a full scan there is no starting point yet, so every listed device is known.
+    waiting = history.known_identities() - known.baseline[0] if known.baseline else frozenset()
+    # The announcement memory may hold such a device only because an upgrade found
+    # it in a scan. When devices or scans were lost, or 5.4.3 wrote that memory
+    # (no known-devices file yet), the memory is the better evidence.
+    if not (known.created or known.identities_lost or known.scans_missed):
         remembered -= waiting
     registered: set[str] = set()
     if known.created and (scans or notifier.from_earlier_run):

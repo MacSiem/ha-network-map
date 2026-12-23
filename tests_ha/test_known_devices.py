@@ -779,6 +779,48 @@ async def test_more_than_30_silent_scans_on_543_do_not_report_an_announced_devic
     assert events == [1]
 
 
+async def test_upgrade_from_543_does_not_repeat_an_announced_device_listed_silent(
+        hass, hass_storage, events) -> None:
+    """Announced, away for all saved scans, then listed once without an answer."""
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    television = _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1]
+    _away(hass, television)
+    await _scan(hass, 31)
+    _home(hass, television, 3)
+    await _scan_silent(hass, 3)
+    await _stop(hass, entry)
+    hass_storage.pop(KNOWN)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert events == [1] and hass.states.get(NEW_DEVICE).state == "off"
+
+
+async def test_upgrade_with_only_partial_scans_knows_every_listed_device(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    # A device without a stable identity makes every scan partial.
+    hass.states.async_set("device_tracker.nomac", "home", {"ip": "192.168.1.77"})
+    await _scan(hass, 31)
+    assert hass.states.get(NEW_DEVICE).attributes["detection"] == "partial"
+    await _stop(hass, entry)
+    hass_storage.pop(KNOWN, None)
+    await _start(hass, entry)
+    hass.states.async_remove("device_tracker.nomac")
+    _away(hass, phone)
+    await _scan(hass)
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [] and not _notified(hass)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1] and _notified(hass)
+
+
 @pytest.mark.parametrize("raw", [b"{broken", b"", b"{}", None], ids=["cut", "empty", "empty-object", "gone"])
 async def test_an_unreadable_file_without_scans_or_announcements_knows_the_registry(
         hass, real_known_devices, hass_storage, events, raw) -> None:
