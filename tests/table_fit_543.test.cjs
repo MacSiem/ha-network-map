@@ -69,3 +69,40 @@ test('the search field keeps room for its whole hint and wraps to its own row in
   // It comes after the older ".si { min-width: 0; }" narrow rule, so it wins.
   assert.ok(text.lastIndexOf('.toolbar .si {') > text.lastIndexOf('.si { min-width: 0; }'));
 });
+
+// 5.4.4 (360 px): the narrow toolbar is a column, where a px flex-basis is a
+// height; the 240 px of the search field made it about 190 px tall.
+test('in the narrow column toolbar no control gets a px flex-basis as its height', () => {
+  const text = css().replace(/<\/?style>|\/\*[\s\S]*?\*\//g, '');
+  const dom = new JSDOM('<div class="card"><div class="toolbar"><input class="si"><select class="fs"></select><label><input type="checkbox"></label></div></div>');
+  const specificity = selector => [(selector.match(/#[\w-]+/g) || []).length, (selector.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) || []).length, (selector.match(/(^|[\s>+~])[a-z][\w-]*/g) || []).length];
+  // The winning flex of an element: rules outside at-rules plus the given one.
+  const winner = (element, query) => {
+    let best = null, order = 0;
+    const visit = (source, active) => {
+      for (let i = 0; i < source.length;) {
+        const open = source.indexOf('{', i); if (open < 0) return;
+        let depth = 1, end = open + 1; for (; depth; end += 1) depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+        const head = source.slice(i, open).trim(), body = source.slice(open + 1, end - 1); i = end;
+        if (head.startsWith('@')) { if (head === query) visit(body, true); continue; }
+        const flex = body.match(/(?:^|;)\s*(flex|flex-basis):\s*([^;]+)/); if (!flex) continue;
+        for (const selector of head.split(',').map(s => s.trim())) {
+          let hit = false; try { hit = element.matches(selector); } catch { /* shadow-only selector */ }
+          if (!hit) continue;
+          const rank = [...specificity(selector), order += 1];
+          const cmp = best ? rank.map((n, k) => n - best.rank[k]).find(Boolean) : 1;
+          if (cmp > 0) best = { rank, value: flex[2].trim() };
+        }
+      }
+    };
+    visit(text); return best?.value ?? '0 1 auto';
+  };
+  try {
+    const search = dom.window.document.querySelector('.si');
+    for (const query of ['@media (max-width: 600px)', '@container nm-card (max-width: 600px)']) {
+      assert.equal(winner(search, query), '0 0 auto', query);
+      for (const control of dom.window.document.querySelectorAll('.toolbar > *')) assert.doesNotMatch(winner(control, query), /\dpx/, control.outerHTML);
+    }
+    assert.equal(winner(search, ''), '1 1 240px', 'the wide row is unchanged');
+  } finally { dom.window.close(); }
+});

@@ -738,3 +738,149 @@ async def test_a_start_cut_off_before_the_seed_is_repeated(hass, hass_storage, e
     _home(hass, phone, 2)
     await _scan(hass)
     assert events == [] and not _notified(hass)
+
+
+@pytest.mark.parametrize("restarts", [1, 2, 3])
+async def test_a_device_silent_before_an_upgrade_is_reported_once_it_answers(
+        hass, hass_storage, events, restarts) -> None:
+    """From 5.4.2: the announcement memory starts with every device in the saved scans."""
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    _add(hass, "Television", 3)
+    await _scan_silent(hass, 3)
+    await _stop(hass, entry)
+    hass_storage.pop(KNOWN)
+    hass_storage.pop(NOTIFICATIONS)
+    for _ in range(restarts):
+        await _start(hass, entry)
+        await _stop(hass, entry)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert events == [1] and hass.states.get(NEW_DEVICE).state == "on"
+
+
+async def test_more_than_30_silent_scans_on_543_do_not_report_an_announced_device_again(
+        hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    before = deepcopy(hass_storage[KNOWN])
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    # Still listed, only switched off.
+    await _scan_silent(hass, 3, times=31)
+    await _stop(hass, entry)
+    hass_storage[KNOWN] = before
+    await _start(hass, entry)
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert events == [1]
+
+
+@pytest.mark.parametrize("raw", [b"{broken", b"", b"{}", None], ids=["cut", "empty", "empty-object", "gone"])
+async def test_an_unreadable_file_without_scans_or_announcements_knows_the_registry(
+        hass, real_known_devices, hass_storage, events, raw) -> None:
+    entry, phone = await _known_home(hass)
+    await _stop(hass, entry)
+    assert hass_storage[NOTIFICATIONS]["data"]["notified"] == []
+    _history(hass).unlink()
+    file = Path(hass.config.path(".storage", KNOWN))
+    file.unlink() if raw is None else file.write_bytes(raw)
+    await _start(hass, entry)
+    if raw is None:
+        # Nothing shows that there was a file: the next scan is a new start.
+        await _scan(hass)
+    _home(hass, phone, 2)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1]
+    assert "Television" in _message(hass) and "Phone" not in _message(hass)
+
+
+async def test_a_new_installation_starts_with_its_first_full_scan(hass, real_known_devices, events) -> None:
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    _away(hass, phone)
+    entry = await _setup(hass)
+    known = hass.data[DOMAIN][DATA_SCANNER]._known
+    assert known.baseline is None and not Path(hass.config.path(".storage", KNOWN)).exists()
+    _add(hass, "Speaker", 5)
+    await _scan(hass)
+    assert events == [] and not _notified(hass)
+    assert hass.states.get(NEW_DEVICE).attributes["detection"] == "baseline"
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1] and "Television" in _message(hass)
+    await _stop(hass, entry)
+
+
+@pytest.mark.parametrize("cut", ["setup-fails", "unloaded-before-start", "both"])
+async def test_a_phone_message_survives_a_start_that_did_not_finish(
+        hass, hass_storage, events, monkeypatch, cut) -> None:
+    import custom_components.ha_network_map as integration
+
+    calls = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data["message"]))
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(entry, options={"notify_services": ["mobile_app_phone"]})
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    _add(hass, "Television", 3)
+    history = hass.data[DOMAIN][DATA_SCANNER]._history
+    append = history.async_append
+
+    async def append_then_unload(snapshot):
+        result = await append(snapshot)
+        await _stop_while_scanning(hass, entry)
+        return result
+
+    history.async_append = append_then_unload
+    await _scan(hass)
+    shown = []
+    create = persistent_notification.async_create
+
+    def count(hass, message, *args, **kwargs):
+        shown.append(message)
+        create(hass, message, *args, **kwargs)
+
+    monkeypatch.setattr(persistent_notification, "async_create", count)
+    if cut != "setup-fails":
+        hass.set_state(CoreState.not_running)
+        await _start(hass, entry)
+        await _stop(hass, entry)
+        hass.set_state(CoreState.running)
+    if cut != "unloaded-before-start":
+        async def broken(*_args, **_kwargs):
+            raise RuntimeError("setup failed")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(integration, "async_register_panel", broken)
+            assert not await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+    assert calls == []
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(calls) == 1 and "Television" in calls[0]
+    # One notification in Home Assistant: the same one, shown again, never two devices.
+    assert set(shown) == {_message(hass)} and _message(hass).count("Television") == 1
+    notes = persistent_notification._async_get_or_create_notifications(hass)
+    assert [note for note in notes if note.startswith(DOMAIN)] == [NOTIFICATION_ID]
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert len(calls) == 1 and events == [1]
+
+
+async def test_a_waiting_phone_message_is_dropped_when_notifications_are_switched_off(hass, hass_storage) -> None:
+    calls = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data["message"]))
+    entry = await _setup(hass)
+    await _stop(hass, entry)
+    item = {"id": "device:x", "name": "Television", "vendor": None, "ip": "192.168.1.3", "found_at": 1.0}
+    hass_storage[NOTIFICATIONS]["data"].update(notified=["device:x"], phones_waiting=[item])
+    hass.config_entries.async_update_entry(
+        entry, options={"notify_new_devices": False, "notify_services": ["mobile_app_phone"]})
+    await _start(hass, entry)
+    assert calls == [] and hass_storage[NOTIFICATIONS]["data"]["phones_waiting"] == []

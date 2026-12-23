@@ -541,7 +541,9 @@ even after a restart or when no saved scan contains it any more.
   be read in it, the saved scans, the devices already announced and the network
   devices Home Assistant had before; the rebuild itself announces nothing. If the
   list of devices is lost and no full scan is saved, devices that Home Assistant
-  knows only by their MAC address count as known in the next full scan.
+  knows only by their MAC address count as known in the next full scan, also a
+  new one. If the list is lost, a device known only by its MAC address that is in
+  no saved scan and was never announced may be reported once when it comes back.
 - Removing the integration deletes this file. Saved scans that have not expired
   and the list of announced devices stay in Home Assistant, so after adding the
   integration again those devices are still known.
@@ -550,7 +552,12 @@ even after a restart or when no saved scan contains it any more.
 lub adresy MAC, bez nazw i adresów IP) w prywatnym pliku Home Assistant.
 Wygaśnięcie zapisanych skanów po 30 dniach ich nie usuwa. Limit to 4096
 urządzeń; po jego przekroczeniu zapominane są te, których najdłużej nie było
-w skanach, i po powrocie zostaną zgłoszone jako nowe. Aktualizacja nie wymaga
+w skanach, i po powrocie zostaną zgłoszone jako nowe. Uszkodzony plik jest
+odbudowywany przy następnym starcie. Gdy przepadnie w nim lista urządzeń,
+urządzenie znane tylko po adresie MAC, którego nie ma w żadnym zapisanym skanie
+i które nigdy nie było zgłoszone, może po powrocie zostać raz zgłoszone jako
+nowe; a jeśli nie ma też żadnego pełnego zapisanego skanu, urządzenia znane tylko
+po adresie MAC (także nowe) są w następnym pełnym skanie uznawane za znane. Aktualizacja nie wymaga
 żadnych kroków, a usunięcie integracji kasuje ten plik.
 
 ## Automation example

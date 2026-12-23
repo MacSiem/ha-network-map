@@ -4155,6 +4155,8 @@ class HaNetworkMap extends HTMLElement {
     '  .tab-btn { padding: 8px 12px; font-size: 12px; }' +
     '  .card-header { font-size: 16px; }' +
     '  .toolbar { flex-direction: column; }' +
+    // In a column the wide rule's 240 px basis (".toolbar .si") would be a height.
+    '  .toolbar input.si { flex: 0 0 auto; }' +
     '  .si { min-width: 0; }';
     const MEDIUM_RULES =
     '  table { min-width: 0; }' +

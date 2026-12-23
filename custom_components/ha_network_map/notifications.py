@@ -129,6 +129,8 @@ class NewDeviceNotifier:
         self._store = store if store is not None else Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
         self._pending: list[dict[str, Any]] = []
         self._notified: list[str] = []
+        # Announced at a start, phones not told yet.
+        self._phones_waiting: list[dict[str, Any]] = []
         self._from_file = False
         self._shown = False
         self._unsub_dismiss: Callable[[], None] | None = None
@@ -155,6 +157,9 @@ class NewDeviceNotifier:
                 if isinstance(pending, list) else []
             self._notified = [i for i in notified if isinstance(i, str)][-MAX_NOTIFIED:] \
                 if isinstance(notified, list) else []
+            waiting = data.get("phones_waiting") if isinstance(data, dict) else None
+            self._phones_waiting = [dict(item) for item in waiting if _valid_device(item)][-MAX_PENDING:] \
+                if isinstance(waiting, list) else []
             known_ids = set(self._notified)
             self._notified += [item["id"] for item in self._pending if item["id"] not in known_ids]
         self._listen_for_dismiss()
@@ -165,7 +170,8 @@ class NewDeviceNotifier:
 
     async def _async_save(self) -> bool:
         try:
-            await self._store.async_save({"pending": self._pending, "notified": self._notified})
+            await self._store.async_save({"pending": self._pending, "notified": self._notified,
+                                          "phones_waiting": self._phones_waiting})
         except Exception:  # noqa: BLE001 - the memory in this run still prevents repeats
             _LOGGER.warning("Network Map notification memory could not be saved")
             return False
@@ -178,6 +184,15 @@ class NewDeviceNotifier:
     def remembered_ids(self) -> list[str]:
         """Devices an earlier run remembered; empty when the memory was just created."""
         return list(self._notified) if self._from_file else []
+
+    @property
+    def from_earlier_run(self) -> bool:
+        """Whether Network Map ran here before (its memory was on disk)."""
+        return self._from_file
+
+    @property
+    def phones_waiting(self) -> bool:
+        return bool(self._phones_waiting)
 
     def notified_count(self) -> int:
         return len(self._notified)
@@ -197,8 +212,11 @@ class NewDeviceNotifier:
             await self.async_notify_phones(fresh)
         return fresh
 
-    async def async_announce(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Remember and show the devices never announced before; returns them."""
+    async def async_announce(self, devices: list[dict[str, Any]], phones_later: bool = False) -> list[dict[str, Any]]:
+        """Remember and show the devices never announced before; returns them.
+
+        ``phones_later`` keeps them on disk for ``async_notify_waiting_phones``.
+        """
         known = set(self._notified)
         now = time.time()
         fresh = []
@@ -218,6 +236,8 @@ class NewDeviceNotifier:
             await self._async_save()
             return []
         self._pending = (self._pending + fresh)[-MAX_PENDING:]
+        if phones_later:
+            self._phones_waiting = (self._phones_waiting + fresh)[-MAX_PENDING:]
         # Saved before sending, so a restart in between never sends it twice.
         await self._async_save()
         self._show()
@@ -227,6 +247,16 @@ class NewDeviceNotifier:
         """Send announced devices to the phones an administrator chose."""
         title, message = self._phone_text(devices)
         await self._async_send_phones(title, message, self._settings()["notify_services"])
+
+    async def async_notify_waiting_phones(self) -> None:
+        """Tell the phones about devices announced at a start, once."""
+        devices, self._phones_waiting = self._phones_waiting, []
+        if not devices:
+            return
+        # Saved before sending, so a restart in between never sends it twice.
+        await self._async_save()
+        if self._settings()["enabled"]:
+            await self.async_notify_phones(devices)
 
     async def async_acknowledge(self, device_ids: Iterable[str] | None = None) -> int:
         """Mark devices (or all) as checked; removes or updates the notification."""

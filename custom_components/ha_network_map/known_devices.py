@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
@@ -93,6 +94,7 @@ class KnownDevices:
     """The new-device starting point that survives restarts and scan expiry."""
 
     def __init__(self, hass: HomeAssistant, store: Store | None = None) -> None:
+        self._hass = hass
         self._store = store if store is not None else _store(hass)
         self._lock = asyncio.Lock()
         self._closed = False
@@ -107,6 +109,8 @@ class KnownDevices:
         # what was already known elsewhere (seed).
         self.created = False
         self.identities_lost = False
+        # Scans this file never saw are already gone (more than 30 saved by 5.4.3).
+        self.scans_missed = False
         # Something to save: async_load and seed only change the memory, so the
         # caller saves once, when both are done.
         self.changed = False
@@ -136,7 +140,11 @@ class KnownDevices:
         snapshots = list(snapshots_oldest_first)
         damaged = False
         try:
+            existed = await self._hass.async_add_executor_job(os.path.exists, self._store.path)
             data = await self._store.async_load()
+            if data is None and existed:
+                # Home Assistant put an unreadable file aside: damaged, not absent.
+                data = {}
             if isinstance(data, dict) and type(data.get("schema")) is int and data["schema"] > SCHEMA:
                 raise NotImplementedError("Known devices file from a newer version")
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
@@ -151,6 +159,8 @@ class KnownDevices:
             damaged = self._decode(data, snapshots)
         self.created = data is None
         applied = _time(self._last_scan["finished_at"]) if self._last_scan else None
+        self.scans_missed = (applied is not None and bool(snapshots)
+                             and all(_utc(s["finished_at"]) > applied for s in snapshots))
         last_scan, baseline_since = self._last_scan, self._baseline_since
         if damaged:
             _LOGGER.warning("The known devices file was damaged; restored from it and from saved scans")
