@@ -95,28 +95,24 @@ może przez 30 sekund nacisnąć **Cofnij**.
 
 ## Screenshots
 
-### Saved scan comparison in 5.1.0
+### Saved scan comparison
 
 | English · light | Polski · dark |
 |---|---|
-| ![Saved scan comparison: new device, absence and an IP change, English light theme](docs/screenshots/scan-comparison-en-light-5.1.0.png) | ![Porównanie zapisanych skanów: nowe urządzenie, brak w skanie i zmiana IP, polski ciemny motyw](docs/screenshots/scan-comparison-pl-dark-5.1.0.png) |
+| ![Saved scan comparison: new device, absence and an IP change, English light theme](docs/screenshots/scan-comparison-en-light-5.4.4.png) | ![Porównanie zapisanych skanów: nowe urządzenie, brak w skanie i zmiana IP, polski ciemny motyw](docs/screenshots/scan-comparison-pl-dark-5.4.4.png) |
 
-*Captured in real Home Assistant 2025.2.0 and 2026.10.1 using synthetic
-loopback devices. The saved measurements survive a restart. Counts and changes
-come first; expand **Measurement and scope details** for the exact timestamps,
-method, scope and coverage. No household network is shown.*
+*Captured from the 5.4.4 card with example data. The saved measurements survive a
+restart. Counts and changes come first; expand **Measurement and scope details**
+for the exact timestamps, method, scope and coverage.*
 
-### Device map in 5.3.0
+### Device map
 
 | Desktop · English · light | Mobile (390 px) · Polski · light |
 |---|---|
-| ![Devices tab in the English desktop sidebar panel, light theme](docs/screenshots/devices-desktop-en-light-5.3.0.png) | ![Zakładka Urządzenia w polskim panelu bocznym na ekranie 390 px, jasny motyw](docs/screenshots/devices-mobile-pl-light-5.3.0.png) |
+| ![Devices tab on a desktop in English, light theme](docs/screenshots/devices-desktop-en-light-5.4.4.png) | ![Zakładka Urządzenia po polsku na ekranie 390 px, jasny motyw](docs/screenshots/devices-mobile-pl-light-5.4.4.png) |
 
-*Captured from 5.3.0 running in Home Assistant with synthetic QA devices.
-The English desktop and Polish mobile views show the sidebar panel in the light theme.
-These screenshots contain no household data.
-The Topology tab renders the same devices as a hub-and-spoke graph. Dark mode
-follows your Home Assistant theme.*
+*Captured from the 5.4.4 card with example data. The Topology tab renders the same
+devices as a hub-and-spoke graph. Dark mode follows your Home Assistant theme.*
 
 Table headers support keyboard sorting, and topology nodes expose their full
 names when focused. The card supports English and Polish, including categories,
@@ -277,8 +273,8 @@ scan reports nothing. Only a new device that answered the scan itself counts as
 new. Known devices that do not answer (a sleeping phone, a laptop that is off)
 do not block detection and are not reported as new when they wake up, and a known
 device that drops out of the list for a while (a phone away from home) is not new
-when it comes back, however long it was away (see
-[Known devices](#known-devices)). Its attributes carry no device data: the counts
+when it comes back; the few exceptions after an update or a damaged file are in
+[Known devices](#known-devices). Its attributes carry no device data: the counts
 `new_devices` and `unidentified_devices`, `coverage`, `detection` and
 `baseline_since`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
@@ -544,6 +540,11 @@ even after a restart or when no saved scan contains it any more.
   knows only by their MAC address count as known in the next full scan, also a
   new one. If the list is lost, a device known only by its MAC address that is in
   no saved scan and was never announced may be reported once when it comes back.
+- After an update from 5.4.2 or older (also by way of 5.4.3), a device that is in
+  the saved scans but has never answered one may not be reported when it answers
+  for the first time.
+- If only partial scans were saved before the update, a device missing from the
+  first full scan may be reported once when it comes back.
 - Removing the integration deletes this file. Saved scans that have not expired
   and the list of announced devices stay in Home Assistant, so after adding the
   integration again those devices are still known.
@@ -557,7 +558,12 @@ odbudowywany przy następnym starcie. Gdy przepadnie w nim lista urządzeń,
 urządzenie znane tylko po adresie MAC, którego nie ma w żadnym zapisanym skanie
 i które nigdy nie było zgłoszone, może po powrocie zostać raz zgłoszone jako
 nowe; a jeśli nie ma też żadnego pełnego zapisanego skanu, urządzenia znane tylko
-po adresie MAC (także nowe) są w następnym pełnym skanie uznawane za znane. Aktualizacja nie wymaga
+po adresie MAC (także nowe) są w następnym pełnym skanie uznawane za znane. Po aktualizacji
+z 5.4.2 lub starszej (także przez 5.4.3) urządzenie z zapisanych skanów, które
+nigdy na skan nie odpowiedziało, może nie zostać zgłoszone, gdy odpowie po raz
+pierwszy. Jeśli przed aktualizacją były tylko częściowe skany, urządzenie
+nieobecne w pierwszym pełnym skanie może po powrocie zostać raz zgłoszone.
+Aktualizacja nie wymaga
 żadnych kroków, a usunięcie integracji kasuje ten plik.
 
 ## Automation example

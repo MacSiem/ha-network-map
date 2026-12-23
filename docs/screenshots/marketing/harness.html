@@ -123,7 +123,7 @@
   const connection = { connected: true, addEventListener: noop, removeEventListener: noop,
     subscribeEvents: () => Promise.resolve(noop), subscribeMessage: () => Promise.resolve(noop) };
   const hass = {
-    language: 'en', locale: { language: 'en-GB', time_format: '24', time_zone: 'local' },
+    language: params.get('lang') || 'en', locale: { language: params.get('lang') || 'en-GB', time_format: '24', time_zone: 'local' },
     themes: { darkMode: theme === 'dark', themes: {} }, selectedTheme: null,
     config: { time_zone: 'Europe/London', instance_id: 'marketing-home' },
     user: { id: 'owner', name: 'Owner', is_admin: true, is_owner: true, is_active: true, group_ids: ['system-admin'] },
