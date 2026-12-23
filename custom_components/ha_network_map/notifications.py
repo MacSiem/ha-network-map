@@ -191,7 +191,14 @@ class NewDeviceNotifier:
             self.hass.async_create_task(self.async_new_devices(devices), f"{DOMAIN}_new_device_notification")
 
     async def async_new_devices(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Announce the devices never announced before; returns them."""
+        """Announce the devices never announced before, also to phones; returns them."""
+        fresh = await self.async_announce(devices)
+        if fresh:
+            await self.async_notify_phones(fresh)
+        return fresh
+
+    async def async_announce(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Remember and show the devices never announced before; returns them."""
         known = set(self._notified)
         now = time.time()
         fresh = []
@@ -205,8 +212,7 @@ class NewDeviceNotifier:
         if not fresh:
             return []
         self._notified = (self._notified + [item["id"] for item in fresh])[-MAX_NOTIFIED:]
-        settings = self._settings()
-        if not settings["enabled"]:
+        if not self._settings()["enabled"]:
             # Switched off: remember them, so switching on later does not
             # announce devices found while it was off.
             await self._async_save()
@@ -215,9 +221,12 @@ class NewDeviceNotifier:
         # Saved before sending, so a restart in between never sends it twice.
         await self._async_save()
         self._show()
-        title, message = self._phone_text(fresh)
-        await self._async_send_phones(title, message, settings["notify_services"])
         return fresh
+
+    async def async_notify_phones(self, devices: list[dict[str, Any]]) -> None:
+        """Send announced devices to the phones an administrator chose."""
+        title, message = self._phone_text(devices)
+        await self._async_send_phones(title, message, self._settings()["notify_services"])
 
     async def async_acknowledge(self, device_ids: Iterable[str] | None = None) -> int:
         """Mark devices (or all) as checked; removes or updates the notification."""

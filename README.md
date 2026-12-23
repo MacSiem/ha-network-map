@@ -389,6 +389,8 @@ finds a device that was never seen on your network before:
 
 - The first scan only sets the starting point and notifies nothing. Devices in
   scans saved before 5.4.3 are never announced after the upgrade.
+- If Network Map is switched off or reloaded just as a scan ends, its new devices
+  are announced the next time it starts.
 - Home Assistant shows **one** notification, "New device on the network", with
   each new device's name, vendor and IP address. The MAC address is never
   included. A later scan with more new devices replaces the notification
@@ -489,7 +491,8 @@ missing identity and capped coverage remain partial or unconfirmed. Addressless
 HA service entries are outside the network scope. Devices without an IP and
 public addresses outside the scan scope cannot be probed, so they do not make a
 scan partial (the same rule as **New device detected**, also for scans saved
-earlier); each scan's details still show how many were skipped.
+earlier); each scan's details list them under **Skipped**, not under
+**Limitations**.
 
 **New in scan** means the device is in the later scan but not in the earlier
 one; **New, no answer** counts those that did not answer the later scan. The
@@ -534,8 +537,11 @@ even after a restart or when no saved scan contains it any more.
 - When you update from 5.4.3 the file is created by itself from the saved scans,
   the devices already announced and the network devices Home Assistant had before
   those scans. Going back to 5.4.3 is safe: it ignores the file.
-- If the file gets damaged, it is rebuilt the same way at the next start, and
-  what can still be read in it is kept.
+- If the file gets damaged, it is rebuilt at the next start from what can still
+  be read in it, the saved scans, the devices already announced and the network
+  devices Home Assistant had before; the rebuild itself announces nothing. If the
+  list of devices is lost and no full scan is saved, devices that Home Assistant
+  knows only by their MAC address count as known in the next full scan.
 - Removing the integration deletes this file. Saved scans that have not expired
   and the list of announced devices stay in Home Assistant, so after adding the
   integration again those devices are still known.

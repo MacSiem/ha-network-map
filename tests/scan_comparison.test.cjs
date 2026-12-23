@@ -221,3 +221,15 @@ test('a household user is never told to install or configure the missing integra
   }finally{f.close();}
  }
 });
+for (const [language,skipped,limits,other] of [['en','Skipped','Limitations','Device limit reached'],['pl','Pominięte','Ograniczenia','Osiągnięto limit urządzeń']])
+ test(`devices without an IP are shown as skipped, not as a limitation of a full scan (${language})`,async()=>{
+ const f=fixture();try{
+  Object.assign(f.result.before,{skipped:{no_ip:2,public_ip:1,device_cap:0},reasons:['no_ip','public_ip']});
+  Object.assign(f.result.after,{skipped:{no_ip:2,public_ip:0,device_cap:3},reasons:['device_cap','no_ip'],coverage:'partial'});f.result.state='partial';f.result.reasons=['device_cap'];
+  f.hass.language=language;f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
+  const metas=Array.from(f.card.shadowRoot.querySelectorAll('.comparison-meta'),meta=>Object.fromEntries(Array.from(meta.querySelectorAll('dl div'),row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])));
+  assert.equal(metas.length,2);
+  assert.equal(metas[0][limits],'—');assert.equal(metas[1][limits],other);
+  assert.match(metas[0][skipped],/: 2; .*: 1/);
+ }finally{f.close();}
+});

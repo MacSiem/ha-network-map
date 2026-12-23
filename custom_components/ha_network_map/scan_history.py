@@ -56,6 +56,14 @@ def _identity(row: dict) -> str | None:
     mac = _mac(row.get("mac"))
     return "mac:" + mac if mac else None
 
+def valid_ports(value: Any) -> bool:
+    """The measured TCP ports as scans store them: 1 to 12, sorted, no repeats."""
+    return isinstance(value,list) and 1 <= len(value) <= 12 and all(_integer(port,1,65535) for port in value) and value == sorted(set(value))
+
+def valid_limits(timeout: Any, max_concurrent: Any) -> bool:
+    """Probe timeout in seconds and concurrency within the scan limits."""
+    return type(timeout) in (float,int) and .05 <= timeout <= 5 and _integer(max_concurrent,1,64)
+
 def validate_snapshot(value: Any) -> dict:
     """Reject untrusted/malformed payloads, including forged coverage/identity."""
     keys = {"schema", "id", "completed", "source", "started_at", "finished_at", "method", "scope", "mode", "caps", "discovered_count", "eligible_count", "target_count", "completed_count", "skipped", "coverage", "reasons", "unknown_identity_count", "records"}
@@ -71,10 +79,9 @@ def validate_snapshot(value: Any) -> dict:
     if not isinstance(method, dict) or set(method) != {"protocol","ports","timeout","max_concurrent"} or method["protocol"] != "tcp_connect_v1":
         raise ValueError("Invalid method")
     ports = method["ports"]
-    if not isinstance(ports,list) or not 1 <= len(ports) <= 12 or any(not _integer(port,1,65535) for port in ports) or ports != sorted(set(ports)):
+    if not valid_ports(ports):
         raise ValueError("Invalid ports")
-    timeout = method["timeout"]
-    if type(timeout) not in (float,int) or not math.isfinite(timeout) or not .05 <= timeout <= 5 or not _integer(method["max_concurrent"],1,64):
+    if not valid_limits(method["timeout"],method["max_concurrent"]):
         raise ValueError("Invalid method limits")
     scope = value["scope"]
     if not isinstance(scope,dict) or set(scope) != {"discovery","include_public_ips"} or scope["discovery"] != "ha_known_devices_v1" or type(scope["include_public_ips"]) is not bool or value["mode"] != "tcp":

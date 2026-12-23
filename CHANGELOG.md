@@ -7,8 +7,9 @@
 - Small card sizes: warning and error cards now use the same background colour as other HA Tools cards.
 - While Network Map is not loaded, the card says so in English or Polish instead of showing a general error: administrators read what to do in Settings, other users are told to ask an administrator.
 - Fixed: button, tile and compact cards said "Not scanned yet" and offered a scan while Network Map was not loaded. They now say "Unavailable" and "Network Map is not loaded", without a scan button.
-- Fixed: a device missing from the last 30 saved scans could be reported as new again after a Home Assistant restart. Network Map now remembers known devices (up to 4096), also when saved scans expire after 30 days or you change the scan settings.
-- Fixed: the scan comparison could show a new device as "Unknown" while **New device detected** counted it, only because some devices have no IP address. Both now use the same rule for a complete scan, also for scans saved earlier.
+- Fixed: a device missing from the last 30 saved scans could be reported as new again after a Home Assistant restart. Network Map now remembers known devices (up to 4096), also when saved scans expire after 30 days or you change the scan settings. If that memory gets damaged, it is rebuilt without reporting your known devices as new.
+- Fixed: if Network Map was switched off or reloaded just as a scan ended, its new devices were never announced. They are now announced the next time it starts.
+- Fixed: the scan comparison could show a new device as "Unknown" while **New device detected** counted it, only because some devices have no IP address. Both now use the same rule for a complete scan, also for scans saved earlier, and devices without an IP address are listed only under **Skipped**, not under **Limitations**.
 - The scan comparison counts new devices that did not answer separately and explains why its number can differ from **New device detected**.
 - Compact card: it has the same height for every user, and a line that is cut off shows in full when you hover over it.
 - Light and dark theme: status texts, error messages, counts, the active tab, search hints and buttons under the pointer have stronger contrast, so they are easy to read.

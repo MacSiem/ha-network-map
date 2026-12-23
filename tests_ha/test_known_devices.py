@@ -468,3 +468,273 @@ async def test_a_mac_address_stays_in_the_private_file(hass, hass_storage, caplo
     assert "damaged" in own
     for text in (shown, own):
         assert mac not in text and "192.168." not in text and "device:" not in text
+
+
+# ---------------------------------------------------------------- state table
+#
+# Every state of the file, with and without saved scans. In each row: a device
+# seen before, one that never answered, one away for more than 30 scans and one
+# known only by its MAC address are not new; a really new one is.
+
+GUEST_MAC = "02:00:00:00:00:09"
+FILE_STATES = {
+    "healthy": lambda d: None,
+    "identities-null": lambda d: d.update(identities=None),
+    "identities-missing": lambda d: d.pop("identities"),
+    "identities-garbage": lambda d: d.update(identities=[7] * len(d["identities"])),
+    "identities-one-bad": lambda d: d.update(identities=[7, *d["identities"][1:]]),
+    "identities-cut": lambda d: d.update(identities=d["identities"][1:]),
+    "identities-empty": lambda d: d.update(identities=[]),
+    "identities-empty-no-count": lambda d: (d.update(identities=[]), d.pop("identity_count")),
+    "policy-null": lambda d: d.update(policy=None),
+    "policy-missing": lambda d: d.pop("policy"),
+    "policy-ports": lambda d: d["policy"].update(ports=[[80], {"a": 1}]),
+    "policy-timeout": lambda d: d["policy"].update(timeout=[1]),
+    "policy-range": lambda d: d["policy"].update(max_concurrent=65),
+    "last-scan-garbage": lambda d: d.update(last_scan="?"),
+    "last-scan-missing": lambda d: d.pop("last_scan"),
+    "since-garbage": lambda d: d.update(baseline_since=[1]),
+    "schema": lambda d: d.pop("schema"),
+    "everything": lambda d: d.clear(),
+}
+# The list of devices is complete, so nothing has to be taken as known.
+DEVICES_KEPT = {"healthy", "since-garbage", "schema"} | {
+    name for name in FILE_STATES if name.startswith(("policy", "last-scan"))}
+
+
+async def _scan_silent(hass: HomeAssistant, *silent: int, times: int = 1) -> None:
+    async def probe(ip, port, timeout):
+        return "down" if int(ip.rsplit(".", 1)[1]) in silent else "refused"
+
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    scanner._tcp_status = probe
+    for _ in range(times):
+        await scanner.scan(ports=[80])
+    await hass.async_block_till_done()
+
+
+def _message(hass: HomeAssistant) -> str:
+    note = persistent_notification._async_get_or_create_notifications(hass).get(NOTIFICATION_ID)
+    return note["message"] if note else ""
+
+
+async def _known_home(hass: HomeAssistant) -> tuple[MockConfigEntry, str]:
+    """Router seen, sleeper never answered, phone away for 31 scans, guest without a registry entry."""
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    _add(hass, "Sleeper", 4)
+    hass.states.async_set("device_tracker.guest", "home", {"ip": "192.168.1.9", "mac": GUEST_MAC})
+    await _scan_silent(hass, 4)
+    _away(hass, phone)
+    await _scan_silent(hass, 4, times=31)
+    return entry, phone
+
+
+@pytest.mark.parametrize("scans", [True, False], ids=["scans", "no-scans"])
+@pytest.mark.parametrize("state", ["absent", *FILE_STATES])
+async def test_state_table_only_a_really_new_device_is_reported(hass, hass_storage, events, state, scans) -> None:
+    if state == "identities-empty-no-count" and not scans:
+        pytest.skip("nothing left says that the list was not empty")
+    entry, phone = await _known_home(hass)
+    await _stop(hass, entry)
+    if state == "absent":
+        hass_storage.pop(KNOWN)
+    else:
+        FILE_STATES[state](hass_storage[KNOWN]["data"])
+    if not scans:
+        _history(hass).unlink()
+    await _start(hass, entry)
+    assert events == [] and not _notified(hass)
+    # The rebuilt file is complete: one more restart changes nothing.
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    _home(hass, phone, 2)
+    if state == "absent" and not scans:
+        # Nothing at all is left, like a new installation: this scan is the start.
+        await _scan(hass)
+        assert events == []
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1]
+    message = _message(hass)
+    assert "Television" in message
+    assert not any(name in message for name in ("Router", "Phone", "Sleeper", "guest"))
+    await _scan(hass, 2)
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert events == [1]
+
+
+@pytest.mark.parametrize(("state", "scans"), [
+    *((state, True) for state in ("absent", *FILE_STATES)),
+    *((state, False) for state in sorted(DEVICES_KEPT)),
+])
+async def test_state_table_a_new_device_that_was_silent_is_reported_once_it_answers(
+        hass, hass_storage, events, state, scans) -> None:
+    entry, phone = await _known_home(hass)
+    _add(hass, "Television", 3)
+    await _scan_silent(hass, 3, 4)
+    await _stop(hass, entry)
+    if state == "absent":
+        hass_storage.pop(KNOWN)
+    else:
+        FILE_STATES[state](hass_storage[KNOWN]["data"])
+    if not scans:
+        _history(hass).unlink()
+    await _start(hass, entry)
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [1] and "Television" in _message(hass)
+
+
+@pytest.mark.parametrize("state", sorted(DEVICES_KEPT))
+async def test_lost_settings_still_report_a_new_device_known_only_by_mac(hass, hass_storage, events, state) -> None:
+    entry, _phone = await _known_home(hass)
+    await _stop(hass, entry)
+    FILE_STATES[state](hass_storage[KNOWN]["data"])
+    _history(hass).unlink()
+    await _start(hass, entry)
+    hass.states.async_set("device_tracker.other", "home", {"ip": "192.168.1.8", "mac": "02:00:00:00:00:08"})
+    await _scan(hass)
+    assert events == [1]
+
+
+async def test_an_empty_list_after_a_scan_of_an_empty_home_is_not_damage(hass, hass_storage, events, caplog) -> None:
+    entry = await _setup(hass)
+    await _scan(hass)
+    assert hass_storage[KNOWN]["data"]["identities"] == []
+    hass_storage[KNOWN]["data"].pop("identity_count")
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    assert "damaged" not in caplog.text
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    assert events == [1]
+
+
+async def test_a_rebuilt_file_keeps_what_the_last_scan_proved(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    before = hass.states.get(NEW_DEVICE)
+    assert before.state == "on"
+    await _stop(hass, entry)
+    hass_storage[KNOWN]["data"]["identities"] = None
+    await _start(hass, entry)
+    after = hass.states.get(NEW_DEVICE)
+    assert (after.state, after.attributes) == (before.state, before.attributes)
+    assert events == [1]
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["reload", "start"])
+async def test_a_device_found_just_before_an_unload_is_announced_at_the_next_start(
+        hass, hass_storage, events, running) -> None:
+    calls = []
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(entry, options={"notify_services": ["mobile_app_phone"]})
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    _add(hass, "Television", 3)
+    append = hass.data[DOMAIN][DATA_SCANNER]._history.async_append
+
+    async def append_then_unload(snapshot):
+        result = await append(snapshot)
+        await _stop_while_scanning(hass, entry)
+        return result
+
+    hass.data[DOMAIN][DATA_SCANNER]._history.async_append = append_then_unload
+    await _scan(hass)
+    assert events == [1] and not _notified(hass)
+    if not running:
+        hass.set_state(CoreState.not_running)
+    else:
+        hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data["message"]))
+    await _start(hass, entry)
+    assert "Television" in _message(hass) and "Router" not in _message(hass)
+    if not running:
+        # The phone service loads later than Network Map.
+        assert calls == []
+        hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data["message"]))
+        await hass.async_start()
+        await hass.async_block_till_done()
+    assert len(calls) == 1 and "Television" in calls[0]
+    # Checked by the user: an ordinary restart or another scan does not repeat it.
+    persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
+    await hass.async_block_till_done()
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert len(calls) == 1 and not _notified(hass) and events == [1]
+
+
+@pytest.mark.parametrize("damage", [False, True], ids=["upgrade", "damaged"])
+async def test_an_upgrade_or_a_rebuild_announces_nothing(hass, hass_storage, events, damage) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
+    await hass.async_block_till_done()
+    await _stop(hass, entry)
+    # The announcement memory does not hold the television, only the saved scans do.
+    hass_storage[NOTIFICATIONS]["data"] = {"pending": [], "notified": []}
+    if damage:
+        hass_storage[KNOWN]["data"].update(identities=None, last_scan=None)
+    else:
+        hass_storage.pop(KNOWN)
+    await _start(hass, entry)
+    await _scan(hass)
+    assert not _notified(hass) and events == [1]
+
+
+async def test_more_than_30_scans_on_543_do_not_report_an_announced_device_again(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    before = deepcopy(hass_storage[KNOWN])
+    television = _add(hass, "Television", 3)
+    await _scan(hass)
+    _away(hass, television)
+    await _scan(hass, 31)
+    await _stop(hass, entry)
+    hass_storage[KNOWN] = before
+    await _start(hass, entry)
+    _home(hass, television, 3)
+    await _scan(hass)
+    assert events == [1]
+    assert hass.states.get(NEW_DEVICE).state == "off"
+
+
+async def test_a_start_cut_off_before_the_seed_is_repeated(hass, hass_storage, events, monkeypatch) -> None:
+    from custom_components.ha_network_map.known_devices import KnownDevices
+
+    entry, phone = await _phone_leaves_for_31_scans(hass)
+    await _stop(hass, entry)
+    hass_storage.pop(KNOWN)
+
+    def crash(self, identities):
+        raise RuntimeError("cut off")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(KnownDevices, "seed", crash)
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert KNOWN not in hass_storage
+    saves = []
+    save = KnownDevices.async_save
+
+    async def counted(self):
+        saves.append(1)
+        await save(self)
+
+    monkeypatch.setattr(KnownDevices, "async_save", counted)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert saves == [1]
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [] and not _notified(hass)

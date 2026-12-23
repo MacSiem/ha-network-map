@@ -172,9 +172,9 @@ def _registry_devices(reg: Any) -> Iterable[Any]:
 def network_devices_registered_before(hass: HomeAssistant, moment: str | None) -> set[str]:
     """Identities of network devices Home Assistant had before ``moment`` (None = now).
 
-    Used once, when the known-devices file is created on an upgrade: a device
-    registered before the oldest saved scan is not new to this home, also when
-    it was away during all saved scans.
+    Used when the known-devices file is created on an upgrade or lost devices
+    through damage: a device registered before the oldest saved scan is not new
+    to this home, also when it was away during all saved scans.
     """
     limit = _utc(moment) if moment else None
     tracked = {entry.device_id for entry in er.async_get(hass).entities.values()
@@ -597,6 +597,11 @@ class NetworkScanner:
             except Exception:  # pragma: no cover - an entity must not break scanning
                 _LOGGER.exception("Network Map observability listener failed")
 
+    def caught_up_devices(self) -> list[dict[str, Any]]:
+        """New devices of saved scans whose run ended before it could announce them."""
+        found = self._known.caught_up if self._known is not None else []
+        return [item for snapshot, new_ids in found for item in self._new_device_details(snapshot, new_ids)]
+
     def _new_device_details(self, snapshot: dict[str, Any], new_ids) -> list[dict[str, Any]]:
         """Name, vendor and IP of the proven new devices; hidden ones left out.
 
@@ -625,6 +630,8 @@ class NetworkScanner:
         # A first sample or a changed measurement policy sets the starting
         # point (no device is new in it); an incomplete capture proves nothing.
         # Only a device that answered can be new.
+        if self._known is not None:
+            self._event_baseline = self._known.before_scan(self._event_baseline, snapshot)
         self._event_baseline, new_ids, coverage, reset = new_device_step(
             self._event_baseline, snapshot
         )

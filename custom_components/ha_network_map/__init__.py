@@ -188,14 +188,20 @@ async def _async_setup_steps(
     undo.append(notifier.close)
     await notifier.async_load(_known_devices)
     bucket[DATA_NOTIFIER] = notifier
-    if known.created:
+    # A device announced earlier is known, also when 5.4.3 announced it and no
+    # saved scan contains it any more.
+    scans, remembered = history.saved_scans(), notifier.remembered_ids()
+    registered: set[str] = set()
+    if known.created and (scans or remembered):
         # Upgrade: devices from before the saved scans must not come back as new.
-        scans, remembered = history.saved_scans(), notifier.remembered_ids()
-        if scans or remembered:
-            registered = network_devices_registered_before(hass, scans[0]["started_at"] if scans else None)
-            # Listed by a saved scan but silent so far: still new once it answers.
-            waiting = history.known_identities() - (known.baseline[0] if known.baseline else frozenset())
-            await known.async_seed([*remembered, *(registered - waiting)])
+        registered = network_devices_registered_before(hass, scans[0]["started_at"] if scans else None)
+        # Listed by a saved scan but silent so far: still new once it answers.
+        registered -= history.known_identities() - (known.baseline[0] if known.baseline else frozenset())
+    elif known.identities_lost:
+        last = known.last_scan
+        registered = network_devices_registered_before(
+            hass, scans[0]["started_at"] if scans else last["finished_at"] if last else None)
+    known.seed([*remembered, *registered])
     scanner = NetworkScanner(hass, history=history, hidden=hidden, known=known)
     undo.append(scanner.close)
     bucket[DATA_SCANNER] = scanner
@@ -206,6 +212,11 @@ async def _async_setup_steps(
         # Counters come back from the saved scan: read the device list now
         # (no probe), and again once every integration has started.
         await scanner.async_refresh_device_list()
+    # A scan saved just before an unload could not announce its new devices.
+    announced = await notifier.async_announce(scanner.caught_up_devices())
+    if known.changed:
+        # The only save of a start: a start cut off earlier repeats all of it.
+        await known.async_save()
 
     if not bucket.get(DATA_FRONTEND_REGISTERED) or bucket.get(DATA_FRONTEND_CLEANUP_PENDING):
         await async_register_static(hass)
@@ -229,6 +240,12 @@ async def _async_setup_steps(
             await scanner.async_refresh_device_list()
 
         entry.async_on_unload(async_at_started(hass, _refresh_after_start))
+    if announced:
+        async def _notify_phones(_hass: HomeAssistant) -> None:
+            await notifier.async_notify_phones(announced)
+
+        # Phone services may load after Network Map.
+        entry.async_on_unload(async_at_started(hass, _notify_phones))
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
 
