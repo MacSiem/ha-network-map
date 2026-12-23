@@ -155,7 +155,7 @@
   },
   "exceptions": {
     "entry_not_loaded": {
-      "message": "Network Map is not loaded. Add or enable the integration in Settings → Devices & services, then try again."
+      "message": "Network Map is not loaded. In Settings → Devices & services, find “Network Map” and add, enable or reload it."
     }
   },
   "selector": {

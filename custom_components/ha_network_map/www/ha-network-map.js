@@ -1,4 +1,4 @@
-/* HA Tools split — ha-network-map v5.4.4 (2026-12-22) — single-tool standalone repo */
+/* HA Tools split — ha-network-map v5.4.4 (2026-12-23) — single-tool standalone repo */
 (function() {
 'use strict';
 
@@ -1786,7 +1786,14 @@ function nmSummary(hass, config = {}, local = {}) {
   const admin = hass?.user?.is_admin === true && hass.user.is_active !== false;
   const scanning = state('scan_in_progress')?.state === 'on' || local.pending === true;
   const actions = admin ? [{ id: 'scan', label: pl ? 'Skanuj teraz' : 'Scan now', icon: 'mdi:lan-connect', disabled: scanning }] : [];
-  if (!['devices', 'online'].some(key => state(key))) {
+  const main = ['devices', 'online'].map(state), gone = item => !item || item.state === 'unavailable';
+  // 5.4.4: both main entities unavailable means the integration is not loaded,
+  // not that a scan is missing; a scan request could not work either. `unknown`
+  // still means no scan yet, and one unavailable entity is not an outage.
+  if (local.notLoaded || (main.some(Boolean) && main.every(gone))) {
+    return { icon: 'mdi:lan-disconnect', name, value: pl ? 'Niedostępna' : 'Unavailable', secondary: pl ? 'Mapa sieci nie jest załadowana' : 'Network Map is not loaded', state: 'error', actions: [] };
+  }
+  if (!main.some(Boolean)) {
     return { icon: 'mdi:lan-disconnect', name, value: pl ? 'Niedostępna' : 'Unavailable', secondary: pl ? 'Integracja Network Map nie odpowiada' : 'Network Map integration is not available', state: 'error', actions: [] };
   }
   const total = nmCount(state('devices')), online = nmCount(state('online'));
@@ -1800,17 +1807,19 @@ function nmSummary(hass, config = {}, local = {}) {
   const issue = issueKey === 'no_network' ? (pl ? 'Nie można skanować: brak trasy do sieci' : 'Cannot scan: no route to your network')
     : issueKey === 'scan_blocked' ? (pl ? 'Nie można skanować: połączenia są blokowane' : 'Cannot scan: connections are blocked') : '';
   const parts = [];
-  if (local.notLoaded) parts.push(pl ? 'Mapa sieci nie jest załadowana' : 'Network Map is not loaded');
-  else if (local.error) parts.push(pl ? 'Skanowanie nie powiodło się' : 'Scan failed');
+  if (local.error) parts.push(pl ? 'Skanowanie nie powiodło się' : 'Scan failed');
   if (issue && !scanning) parts.push(issue);
   if (newCount) parts.push(`${newCount} ${nmPlural(pl, newCount, pl ? { one: 'nowe', few: 'nowe', many: 'nowych' } : { one: 'new', other: 'new' })}`);
   if (unidentified) parts.push(`${unidentified} ${nmPlural(pl, unidentified, pl ? { one: 'nieznane', few: 'nieznane', many: 'nieznanych' } : { one: 'unknown', other: 'unknown' })}`);
+  const noScan = online === null && total === null
+    || (online === null && !gone(main[1])) || (total === null && !gone(main[0]));
   let value;
   if (scanning) value = pl ? 'Skanowanie…' : 'Scanning…';
-  else if (online === null || total === null) value = pl ? 'Brak skanu' : 'Not scanned yet';
+  else if (noScan) value = pl ? 'Brak skanu' : 'Not scanned yet';
+  else if (online === null) value = pl ? `${total} ${nmPlural(true, total, { one: 'urządzenie', few: 'urządzenia', many: 'urządzeń' })}` : `${total} ${total === 1 ? 'device' : 'devices'}`;
   else value = pl ? `${online} ${nmPlural(true, online, { one: 'urządzenie', few: 'urządzenia', many: 'urządzeń' })} online` : `${online} ${online === 1 ? 'device' : 'devices'} online`;
   // 5.4.3: an unknown count says why and what to do, not only "Not scanned yet".
-  if (!parts.length && !scanning && (online === null || total === null)) {
+  if (!parts.length && !scanning && noScan) {
     parts.push(admin ? (pl ? 'Uruchom skanowanie, aby zobaczyć urządzenia' : 'Run a scan to see your devices') : (pl ? 'Skanowanie może uruchomić administrator' : 'An administrator can run a scan'));
   }
   if (!parts.length) {
@@ -1819,7 +1828,7 @@ function nmSummary(hass, config = {}, local = {}) {
   }
   const warn = newCount > 0 || unidentified > 0 || (!!issue && !scanning);
   return { icon: issue && !scanning ? 'mdi:lan-disconnect' : warn ? 'mdi:lan-pending' : scanning ? 'mdi:radar' : 'mdi:lan', name, value, secondary: parts.join(' · '),
-    state: local.error ? 'error' : warn ? 'warn' : total === null ? 'idle' : 'ok', actions };
+    state: local.error ? 'error' : warn ? 'warn' : noScan ? 'idle' : 'ok', actions };
 }
 // Consumer styles for the small sizes. The warn and error tint comes from the card layout module.
 const NM_SMALL_CSS = `:host{display:block;block-size:100%;font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,inherit))}
@@ -1995,6 +2004,7 @@ class HaNetworkMap extends HTMLElement {
         noScanYetAdmin: 'No scan yet — press Rescan to check which devices answer.', noScanYetUser: 'No scan yet — an administrator can run a scan.',
         localPrefsHint: 'Category and the HA entity link are saved in this browser only, for you; they do not change Home Assistant.',
         unnamedDevice: 'Device without a name', scanWarning: 'Warning', scanIssueNoNetwork: 'Network Map cannot scan: no route to your network.', scanIssueBlocked: 'Network Map cannot scan: connections are blocked.', scanIssueRepairs: 'Details in Settings → System → Repairs.',
+        comparisonNewSilent: 'New, no answer', comparisonNewHint: 'This view compares only the two selected scans. The “New device detected” sensor remembers earlier scans too and counts a device once, when it first answers a scan, so its number can differ.',
         comparisonNeedsTwo: 'Comparison needs at least two scans.', comparisonNeedsTwoHint: 'Only one scan is saved so far. The next scan can be compared with it.',
         categoryPhone: 'Phone', categoryTablet: 'Tablet', categoryComputer: 'Computer', categoryRouter: 'Router', categoryCamera: 'Camera', categorySmartHome: 'Smart Home', categoryMedia: 'Media', categoryOther: 'Other',
       },
@@ -2039,7 +2049,8 @@ class HaNetworkMap extends HTMLElement {
         newDevicesChecked: 'Oznaczono jako sprawdzone, bo otwarto Mapę sieci. Powiadomienie w Home Assistant zostało usunięte.',
         noScanYetAdmin: 'Brak skanu — naciśnij Skanuj, aby sprawdzić, które urządzenia odpowiadają.', noScanYetUser: 'Brak skanu — skanowanie może uruchomić administrator.',
         localPrefsHint: 'Kategoria i powiązanie z encją HA są zapisywane tylko w tej przeglądarce, dla Ciebie; nie zmieniają Home Assistant.',
-        unnamedDevice: 'Urządzenie bez nazwy', scanWarning: 'Ostrzeżenie', scanIssueNoNetwork: 'Mapa sieci nie może skanować: brak trasy do sieci.', scanIssueBlocked: 'Mapa sieci nie może skanować: połączenia są blokowane.', scanIssueRepairs: 'Szczegóły w Ustawienia → System → Problemy.',
+        unnamedDevice: 'Urządzenie bez nazwy', scanWarning: 'Ostrzeżenie', scanIssueNoNetwork: 'Mapa sieci nie może skanować: brak trasy do sieci.', scanIssueBlocked: 'Mapa sieci nie może skanować: połączenia są blokowane.', scanIssueRepairs: 'Szczegóły w menu Ustawienia → System → Problemy.',
+        comparisonNewSilent: 'Nowe, bez odpowiedzi', comparisonNewHint: 'Ten widok porównuje tylko dwa wybrane skany. Sensor „Wykryto nowe urządzenie” pamięta też wcześniejsze skany i liczy urządzenie raz, gdy pierwszy raz odpowie na skan, dlatego jego liczba może być inna.',
         comparisonNeedsTwo: 'Porównanie wymaga co najmniej dwóch skanów.', comparisonNeedsTwoHint: 'Na razie zapisany jest jeden skan. Następny skan będzie można z nim porównać.',
         categoryPhone: 'Telefon', categoryTablet: 'Tablet', categoryComputer: 'Komputer', categoryRouter: 'Router', categoryCamera: 'Kamera', categorySmartHome: 'Inteligentny dom', categoryMedia: 'Multimedia', categoryOther: 'Inne',
       }
@@ -2977,14 +2988,21 @@ class HaNetworkMap extends HTMLElement {
       ? `<div class="comparison-empty" data-comparison-empty><p><strong>${_esc(this._t('comparisonNeedsTwo'))}</strong></p>${c.history.length === 1 ? `<p>${_esc(this._t('comparisonNeedsTwoHint'))}</p>` : ''}</div>`
       : `${ui.statusHtml(c.state === 'loading' ? 'not_checked' : c.state)}${c.error ? '<p>' + _esc(this._comparisonReason(c.error)) + '</p>' : ''}`;
     let h = `<section id="comparison" aria-labelledby="comparison-title"><h2 id="comparison-title">${_esc(this._t('comparisonTab'))}</h2><div class="comparison-controls"><button type="button" id="comparison-read" ${c.state === 'loading' || this._comparisonWire ? 'disabled' : ''}>${_esc(this._t(c.state === 'loading' ? 'comparisonLoading' : 'comparisonRead'))}</button>${c.history.length >= 2 ? select('comparison-before',this._t('comparisonBefore'),c.before) + select('comparison-after',this._t('comparisonAfter'),c.after) : ''}</div><div aria-live="polite">${status}</div>${needsTwo ? '' : `<p>${_esc(this._t('comparisonAbsence'))}</p>`}`;
-    if (c.historyStatus) h += `<p>${_esc(this._t('comparisonStatus'))}: ${_esc({ready:this._lang === 'pl' ? 'Gotowa' : 'Ready',empty:this._lang === 'pl' ? 'Pusta' : 'Empty',migrated:this._lang === 'pl' ? 'Odczyt po migracji w pamięci' : 'Read after in-memory migration',unavailable:this._comparisonReason('history_unavailable'),save_failed:this._lang === 'pl' ? 'Ostatni zapis nieudany' : 'Last save failed'}[c.historyStatus] || c.historyStatus)}</p>`;
+    if (c.historyStatus) h += `<p>${_esc(this._t('comparisonStatus'))}: ${_esc({ready:this._lang === 'pl' ? 'Gotowa' : 'Ready',empty:this._lang === 'pl' ? 'Pusta' : 'Empty',migrated:this._lang === 'pl' ? 'Odczyt po migracji w pamięci' : 'Read after in-memory migration',unavailable:this._comparisonReason('history_unavailable'),unloaded:this._comparisonReason('history_unavailable'),save_failed:this._lang === 'pl' ? 'Ostatni zapis nieudany' : 'Last save failed'}[c.historyStatus] || c.historyStatus)}</p>`;
     if (!data) return h + (needsTwo ? '' : `<p>${_esc(this._t('comparisonNoData'))}</p>`) + '</section>';
     if (data.reasons.length) h += `<p>${_esc(this._t('comparisonReasons'))}: ${_esc(data.reasons.map(r => this._comparisonReason(r)).join('; '))}</p>`;
-    h += `<div class="comparison-counts">${Object.entries(data.counts).map(([key,count]) => `<span><strong>${_esc(data.comparable === true ? count : '—')}</strong>${_esc(this._t(labels[key] || key))}</span>`).join('')}</div>`;
+    // 5.4.4: a new device that did not answer is counted apart, because "New
+    // device detected" reports a device only once it answers.
+    const silentNew = row => row.kind === 'new' && row.after?.reachable === false;
+    const rowLabel = row => this._t(silentNew(row) ? 'comparisonNewSilent' : labels[row.kind] || 'comparisonUnknownRow');
+    const silent = data.changes.filter(silentNew).length;
+    const counts = Object.entries(data.counts).flatMap(([key,count]) => key === 'new' && silent ? [['new',count - silent],['comparisonNewSilent',silent]] : [[key,count]]);
+    h += `<div class="comparison-counts">${counts.map(([key,count]) => `<span><strong>${_esc(data.comparable === true ? count : '—')}</strong>${_esc(this._t(labels[key] || key))}</span>`).join('')}</div>`;
+    if (data.comparable === true) h += `<p data-comparison-new-hint>${_esc(this._t('comparisonNewHint'))}</p>`;
     const pageCount = Math.max(1,Math.ceil(data.changes.length/20));
     c.page = Math.max(1,Math.min(c.page,pageCount));
     const rows = data.changes.slice((c.page-1)*20,c.page*20);
-    h += `<ul class="comparison-records">${rows.map((row,index) => `<li><button id="comparison-row-${(c.page-1)*20+index}" data-comparison-detail="${(c.page-1)*20+index}"><strong>${_esc(row.after?.name || row.before?.name || '—')}</strong><span>${_esc(this._t(labels[row.kind] || 'comparisonUnknownRow'))}</span><span class="mn">${_esc(row.before?.ip || '—')} → ${_esc(row.after?.ip || '—')}</span></button></li>`).join('')}</ul><nav class="comparison-controls" aria-label="${_esc(this._t('comparisonTab'))}"><button id="comparison-prev" ${c.page <= 1 ? 'disabled' : ''}>${_esc(this._t('previous'))}</button><span>${c.page} / ${pageCount} · ${data.changes.length}</span><button id="comparison-next" ${c.page >= pageCount ? 'disabled' : ''}>${_esc(this._t('next'))}</button></nav>`;
+    h += `<ul class="comparison-records">${rows.map((row,index) => `<li><button id="comparison-row-${(c.page-1)*20+index}" data-comparison-detail="${(c.page-1)*20+index}"><strong>${_esc(row.after?.name || row.before?.name || '—')}</strong><span>${_esc(rowLabel(row))}</span><span class="mn">${_esc(row.before?.ip || '—')} → ${_esc(row.after?.ip || '—')}</span></button></li>`).join('')}</ul><nav class="comparison-controls" aria-label="${_esc(this._t('comparisonTab'))}"><button id="comparison-prev" ${c.page <= 1 ? 'disabled' : ''}>${_esc(this._t('previous'))}</button><span>${c.page} / ${pageCount} · ${data.changes.length}</span><button id="comparison-next" ${c.page >= pageCount ? 'disabled' : ''}>${_esc(this._t('next'))}</button></nav>`;
     if (c.detail !== null && data.changes[c.detail]) {
       const row = data.changes[c.detail];
       h += `<section id="comparison-detail" aria-labelledby="comparison-detail-title"><h3 id="comparison-detail-title">${_esc(this._t('comparisonDetails'))}</h3><p>${_esc(this._t('comparisonIdentity'))}: ${_esc(row.stable_id || this._t('comparisonUnknownRow'))}</p><p>${_esc(this._t('comparisonOldIp'))}: ${_esc(row.before?.ip || '—')} → ${_esc(this._t('comparisonNewIp'))}: ${_esc(row.after?.ip || '—')}</p><p>${_esc(this._t('comparisonTCP'))}: ${_esc(row.before ? String(row.before.reachable) + ' / ' + row.before.open_ports.join(', ') : '—')} → ${_esc(row.after ? String(row.after.reachable) + ' / ' + row.after.open_ports.join(', ') : '—')}</p><button id="comparison-close">${_esc(this._t('close'))}</button></section>`;
@@ -3018,16 +3036,27 @@ class HaNetworkMap extends HTMLElement {
     return keys[category] ? this._t(keys[category]) : category;
   }
 
-  // Same wording as the integration's `entry_not_loaded` translation.
+  // Administrators: same wording as the integration's `entry_not_loaded`
+  // translation. Other users cannot open Settings, so they are told whom to ask.
   _notLoadedMessage() {
-    return (this._lang === 'pl')
-      ? 'Mapa sieci nie jest załadowana. Dodaj albo włącz integrację w Ustawienia → Urządzenia oraz usługi i spróbuj ponownie.'
-      : 'Network Map is not loaded. Add or enable the integration in Settings → Devices & services, then try again.';
+    const pl = this._lang === 'pl';
+    if (!this._canScan()) {
+      return pl ? 'Mapa sieci nie jest załadowana. Poproś administratora o sprawdzenie integracji.'
+        : 'Network Map is not loaded. Ask an administrator to check the integration.';
+    }
+    return pl
+      ? 'Mapa sieci nie jest załadowana. W menu Ustawienia → Urządzenia oraz usługi znajdź integrację „Network Map” i dodaj ją, włącz albo przeładuj.'
+      : 'Network Map is not loaded. In Settings → Devices & services, find “Network Map” and add, enable or reload it.';
   }
 
   _integrationMissingHint() {
+    if (!this._canScan()) {
+      return (this._lang === 'pl')
+        ? 'Brak integracji Network Map. Poproś administratora o jej sprawdzenie.'
+        : 'The Network Map integration is missing. Ask an administrator to check it.';
+    }
     return (this._lang === 'pl')
-      ? 'Brak integracji ha_network_map. Zainstaluj ją z HACS i dodaj w Ustawieniach → Urządzenia oraz usługi.'
+      ? 'Brak integracji ha_network_map. Zainstaluj ją z HACS i dodaj w menu Ustawienia → Urządzenia oraz usługi.'
       : 'The ha_network_map integration is missing. Install it from HACS and add it under Settings → Devices & services.';
   }
 

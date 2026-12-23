@@ -154,6 +154,17 @@ def build_snapshot(rows: list[dict], *, started: float, finished: float, ports, 
 # example Zigbee or Bluetooth) and public addresses outside the private scope.
 NOT_IP_SCAN_TARGETS = frozenset({"no_ip", "public_ip"})
 
+def scan_coverage(snapshot: dict) -> str:
+    """"full" when the scan measured every device it can probe, else "partial".
+
+    The one rule for new-device detection, the comparison and the coverage
+    shown to an administrator. The saved ``coverage`` field also counts devices
+    without an IP and out-of-scope public addresses; it stays as it is in the
+    file (older versions validate it) and is never shown directly.
+    """
+    complete = all(reason in NOT_IP_SCAN_TARGETS for reason in snapshot["reasons"])
+    return "full" if complete else "partial"
+
 def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, frozenset, tuple]:
     """Coverage, identities, answering identities and policy fingerprint of a scan.
 
@@ -163,14 +174,13 @@ def new_device_evidence(snapshot: dict) -> tuple[str, frozenset, frozenset, tupl
     identity. A target that did not answer (timeout or connection error) does
     not make the scan partial; it only cannot be reported as new itself.
     """
-    complete = all(reason in NOT_IP_SCAN_TARGETS for reason in snapshot["reasons"])
     identities = frozenset(row["stable_id"] for row in snapshot["records"] if row["stable_id"])
     answered = frozenset(
         row["stable_id"] for row in snapshot["records"] if row["stable_id"] and row["reachable"] is True
     )
     method, scope = snapshot["method"], snapshot["scope"]
     fingerprint = (tuple(method["ports"]), method["timeout"], method["max_concurrent"], scope["include_public_ips"])
-    return ("full" if complete else "partial"), identities, answered, fingerprint
+    return scan_coverage(snapshot), identities, answered, fingerprint
 
 def new_device_step(baseline, snapshot: dict):
     """Apply one completed scan to the new-device baseline, with the details.
@@ -183,7 +193,9 @@ def new_device_step(baseline, snapshot: dict):
     * a partial scan leaves the baseline unchanged and reports nothing (None);
     * the first scan, or one with another measurement policy, sets the baseline
       from every listed identity, answering or not, and reports no new device
-      (an empty set), so a device asleep at that time is known when it wakes up;
+      (an empty set), so a device asleep at that time is known when it wakes up.
+      Devices known before stay known (5.4.4): other settings do not make a
+      device that is away during that scan new when it comes back;
     * otherwise only identities that answered this scan themselves and are not
       in the baseline are new. A newly listed device that did not answer is
       left out of the baseline so it is reported once it answers;
@@ -194,7 +206,8 @@ def new_device_step(baseline, snapshot: dict):
     if coverage != "full":
         return baseline, None, coverage, False
     if baseline is None or baseline[1] != fingerprint:
-        return (identities, fingerprint), frozenset(), coverage, True
+        known = baseline[0] if baseline else frozenset()
+        return (known | identities, fingerprint), frozenset(), coverage, True
     known = baseline[0]
     return (known | answered, fingerprint), frozenset(answered - known), coverage, False
 
@@ -211,8 +224,10 @@ def advance_new_device_baseline(baseline, snapshot: dict):
     baseline, new_ids, coverage, _reset = new_device_step(baseline, snapshot)
     return baseline, (None if new_ids is None else len(new_ids)), coverage
 
-def replay_new_device_baseline(snapshots_oldest_first) -> dict:
+def replay_new_device_baseline(snapshots_oldest_first, baseline=None, baseline_since=None) -> dict:
     """Replay saved scans oldest first with the live rule (used after a restart).
+
+    ``baseline`` and ``baseline_since`` continue from a remembered starting point.
 
     ``detection`` is ``not_scanned`` (no saved scan), ``baseline`` (the last
     full scan set the starting point), ``compared`` (the last full scan was
@@ -220,7 +235,7 @@ def replay_new_device_baseline(snapshots_oldest_first) -> dict:
     prove anything). ``baseline_since`` is the finish time of the scan that set
     the current starting point.
     """
-    baseline = new_ids = coverage = baseline_since = None
+    new_ids = coverage = None
     detection = "not_scanned"
     for snapshot in snapshots_oldest_first:
         baseline, new_ids, coverage, reset = new_device_step(baseline, snapshot)
@@ -257,9 +272,18 @@ def decode_history(payload: Any, now: datetime) -> tuple[list[dict],str]:
     return retain(validated,now), "migrated" if schema == 1 else "ready"
 
 def metadata(snapshot: dict) -> dict:
-    return {key:deepcopy(value) for key,value in snapshot.items() if key not in ("records","schema","completed")}
+    """What an administrator sees of a scan; coverage by the shared rule, also for older scans."""
+    return {key:deepcopy(value) for key,value in snapshot.items() if key not in ("records","schema","completed")} | {"coverage":scan_coverage(snapshot)}
 
 def compare_snapshots(before: dict | None, after: dict | None) -> dict:
+    """Differences between two scans.
+
+    Complete means the same as for new-device detection (``scan_coverage``), and
+    ``reasons`` lists only what makes a scan incomplete; devices without an IP
+    and public addresses left out stay visible in each scan's ``skipped``.
+    ``new`` is every device listed only in the later scan; ``reachable`` in its
+    row tells whether it answered, which new-device detection requires.
+    """
     result = {"state":"no_data","comparable":False,"reasons":["missing_pair"],"before":metadata(before) if before else None,"after":metadata(after) if after else None,"counts":{"new":None,"not_in_scan":None,"ip_changed":None,"unchanged":None,"unknown":None},"changes":[]}
     if before is None or after is None:
         return result
@@ -271,8 +295,8 @@ def compare_snapshots(before: dict | None, after: dict | None) -> dict:
         result.update(state="unconfirmed",reasons=mismatch)
         return result
     result["counts"] = {key:0 for key in result["counts"]}
-    complete = before["coverage"] == after["coverage"] == "full"
-    result.update(state="success" if complete else "partial",comparable=True,reasons=sorted(set(before["reasons"]+after["reasons"])))
+    complete = scan_coverage(before) == scan_coverage(after) == "full"
+    result.update(state="success" if complete else "partial",comparable=True,reasons=sorted(set(before["reasons"]+after["reasons"])-NOT_IP_SCAN_TARGETS))
     old = {row["stable_id"]:row for row in before["records"] if row["stable_id"]}
     new = {row["stable_id"]:row for row in after["records"] if row["stable_id"]}
     for identity in sorted(old.keys() | new.keys()):

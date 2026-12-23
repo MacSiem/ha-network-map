@@ -1,0 +1,470 @@
+"""Known devices outlive the 30 saved scans, their expiry and a restart (5.4.4).
+
+Saved scans are a real file in an isolated config directory, the other stores go
+through Home Assistant's storage helper into ``hass_storage``. Synthetic devices only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from homeassistant.components import persistent_notification
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.ha_network_map.const import CONF_REFRESH_INTERVAL, DATA_SCANNER, DOMAIN
+from custom_components.ha_network_map.diagnostics import async_get_config_entry_diagnostics
+from custom_components.ha_network_map.notifications import NOTIFICATION_ID
+from custom_components.ha_network_map.scan_history import build_snapshot
+
+NEW_DEVICE = "binary_sensor.network_map_new_device_detected"
+KNOWN, HISTORY, NOTIFICATIONS = (f"{DOMAIN}.{name}" for name in ("known_devices", "scan_history", "notifications"))
+
+
+@pytest.fixture
+def events(hass):
+    seen = []
+    hass.bus.async_listen("ha_network_map_new_device", lambda event: seen.append(event.data["count"]))
+    return seen
+
+
+def _history(hass: HomeAssistant) -> Path:
+    return Path(hass.config.path(".storage", HISTORY))
+
+
+def _envelope(key: str, data: dict, version: int = 1) -> dict:
+    return {"version": version, "minor_version": 1, "key": key, "data": data}
+
+
+async def _setup(hass: HomeAssistant) -> MockConfigEntry:
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "lovelace", {})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def _stop(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def _start(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def _add(hass: HomeAssistant, name: str, index: int) -> str:
+    source = MockConfigEntry(domain="synthetic_source")
+    source.add_to_hass(hass)
+    return dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("synthetic_source", name)},
+        connections={(dr.CONNECTION_NETWORK_MAC, f"02:00:00:00:00:{index:02x}")},
+        name=name, configuration_url=f"http://192.168.1.{index}/",
+    ).id
+
+
+def _away(hass: HomeAssistant, device_id: str) -> None:
+    """The device has no address, so scans do not list it."""
+    dr.async_get(hass).async_update_device(device_id, configuration_url=None)
+
+
+def _home(hass: HomeAssistant, device_id: str, index: int) -> None:
+    dr.async_get(hass).async_update_device(device_id, configuration_url=f"http://192.168.1.{index}/")
+
+
+async def _scan(hass: HomeAssistant, times: int = 1, port: int = 80) -> None:
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+
+    async def probe(ip, port, timeout):
+        return "refused"
+
+    scanner._tcp_status = probe
+    for _ in range(times):
+        await scanner.scan(ports=[port])
+    await hass.async_block_till_done()
+
+
+def _notified(hass: HomeAssistant) -> bool:
+    return NOTIFICATION_ID in persistent_notification._async_get_or_create_notifications(hass)
+
+
+async def _phone_leaves_for_31_scans(hass: HomeAssistant) -> tuple[MockConfigEntry, str]:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    await _scan(hass)
+    _away(hass, phone)
+    await _scan(hass, 31)
+    saved = json.loads(_history(hass).read_text())["data"]["snapshots"]
+    assert len(saved) == 30 and phone not in json.dumps(saved)
+    return entry, phone
+
+
+async def test_a_device_missing_from_all_saved_scans_is_not_new_after_a_restart(hass, hass_storage, events) -> None:
+    entry, phone = await _phone_leaves_for_31_scans(hass)
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [] and not _notified(hass)
+    assert hass.states.get(NEW_DEVICE).state == "off"
+    # The result stays the same after one more restart, not replayed from 30 scans.
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    state = hass.states.get(NEW_DEVICE)
+    assert (state.state, state.attributes["detection"]) == ("off", "compared")
+    # A device never seen before is still reported.
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1] and _notified(hass)
+
+
+async def test_other_scan_settings_do_not_forget_a_device_that_is_away(hass, hass_storage, events) -> None:
+    await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    await _scan(hass)
+    _away(hass, phone)
+    await _scan(hass, port=443)
+    assert hass.states.get(NEW_DEVICE).attributes["detection"] == "baseline"
+    _home(hass, phone, 2)
+    await _scan(hass, port=443)
+    assert events == [] and not _notified(hass)
+
+
+@pytest.mark.parametrize("source", ["registry", "notifications"])
+async def test_upgrade_from_543_announces_nothing_already_known(hass, hass_storage, events, source) -> None:
+    entry, phone = await _phone_leaves_for_31_scans(hass)
+    await _stop(hass, entry)
+    # What 5.4.3 leaves behind: no known-devices file.
+    hass_storage.pop(KNOWN, None)
+    if source == "notifications":
+        # Announced earlier, and registered again since then.
+        saved = json.loads(_history(hass).read_text())["data"]
+        started = time.time() - 86400
+        shifted = [build_snapshot(
+            [{**row} for row in scan["records"]], started=started + n, finished=started + n + .5,
+            ports=(80,), timeout=.7, max_concurrent=16, include_public_ips=False,
+            discovered=len(scan["records"]), eligible=len(scan["records"]), skipped={}, reasons=[],
+        ) for n, scan in enumerate(reversed(saved["snapshots"]))]
+        _history(hass).write_text(json.dumps(_envelope(HISTORY, {"schema": 2, "snapshots": shifted[::-1]})))
+        hass_storage[NOTIFICATIONS] = _envelope(NOTIFICATIONS, {"pending": [], "notified": [f"device:{phone}"]})
+    await _start(hass, entry)
+    assert hass_storage[KNOWN]["data"]["schema"] == 1
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [] and not _notified(hass)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1] and _notified(hass)
+
+
+async def test_expired_or_cleared_scans_keep_known_devices_and_detection(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    await _scan(hass)
+    since = hass.states.get(NEW_DEVICE).attributes["baseline_since"]
+    _away(hass, phone)
+    await _stop(hass, entry)
+    _history(hass).unlink()
+    await _start(hass, entry)
+    # No saved scan: the entities say so, the starting point is still there.
+    state = hass.states.get(NEW_DEVICE)
+    assert (state.state, state.attributes["detection"]) == ("unknown", "not_scanned")
+    assert state.attributes["baseline_since"] == since
+    _home(hass, phone, 2)
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    # Only the television is new; the next scan is not a silent new start.
+    assert events == [1]
+    assert hass.states.get(NEW_DEVICE).attributes["detection"] == "compared"
+
+
+async def test_going_back_to_543_and_updating_again_catches_up(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    before = deepcopy(hass_storage[KNOWN])
+    television = _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1]
+    await _stop(hass, entry)
+    # 5.4.3 saved the second scan and did not touch the known-devices file.
+    hass_storage[KNOWN] = before
+    await _start(hass, entry)
+    state = hass.states.get(NEW_DEVICE)
+    assert (state.state, state.attributes["new_devices"]) == ("on", 1)
+    assert f"device:{television}" in hass_storage[KNOWN]["data"]["identities"]
+    await _scan(hass)
+    assert events == [1]
+
+
+async def test_removing_the_integration_deletes_the_file(hass, hass_storage) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    assert KNOWN in hass_storage
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert KNOWN not in hass_storage
+    # A late save from the unloaded integration does not bring it back.
+    assert scanner._known.baseline is not None
+    await scanner._known.async_save()
+    assert KNOWN not in hass_storage
+
+
+async def test_above_the_limit_the_longest_unseen_devices_are_forgotten(hass, hass_storage, monkeypatch, events) -> None:
+    from custom_components.ha_network_map import known_devices
+
+    monkeypatch.setattr(known_devices, "MAX_KNOWN_DEVICES", 2)
+    await _setup(hass)
+    router = _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    await _scan(hass)
+    _away(hass, phone)
+    await _scan(hass)
+    television = _add(hass, "Television", 3)
+    await _scan(hass)
+    assert set(hass_storage[KNOWN]["data"]["identities"]) == {f"device:{router}", f"device:{television}"}
+    _home(hass, phone, 2)
+    await _scan(hass)
+    # The television, then the forgotten phone.
+    assert events == [1, 1]
+
+
+@pytest.mark.parametrize(("data", "version"), [({"schema": 2, "future": True}, 1), ({"schema": 1}, 9)])
+async def test_a_file_from_a_newer_version_is_left_alone(hass, hass_storage, data, version) -> None:
+    hass_storage[KNOWN] = raw = _envelope(KNOWN, data, version)
+    raw = deepcopy(raw)
+    await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass, 2)
+    assert hass_storage[KNOWN] == raw
+    assert hass.states.get(NEW_DEVICE).attributes["detection"] == "compared"
+
+
+async def test_a_damaged_file_is_rebuilt_from_the_saved_scans(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    await _stop(hass, entry)
+    hass_storage[KNOWN] = _envelope(KNOWN, {"schema": 1, "identities": [7, None, "x"], "policy": {"ports": 80}, "last_scan": []})
+    await _start(hass, entry)
+    await _scan(hass)
+    assert events == []
+    assert len(hass_storage[KNOWN]["data"]["identities"]) == 1
+
+
+async def test_the_file_holds_no_names_or_ip_addresses_and_nothing_is_logged(hass, hass_storage, caplog) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.ha_network_map")
+    await _setup(hass)
+    router = _add(hass, "Router", 1)
+    await _scan(hass)
+    text = json.dumps(hass_storage[KNOWN])
+    assert router in text and "Router" not in text and "192.168." not in text
+    store = hass.data[DOMAIN][DATA_SCANNER]._known._store
+    assert store._private is True, "readable only by Home Assistant's user"
+    own = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("custom_components.ha_network_map"))
+    assert router not in own and "02:00:00" not in own and "192.168." not in own
+
+
+@pytest.mark.parametrize("raw", [
+    b"{broken", b"", b"[]", b"\xff\xfe",
+    json.dumps(_envelope(KNOWN, [])).encode(),
+    json.dumps(_envelope(KNOWN, {"identities": []})).encode(),
+    json.dumps(_envelope(KNOWN, {"schema": 1, "identities": "x", "policy": 1, "last_scan": {}})).encode(),
+], ids=["cut", "empty", "list", "binary", "data-list", "no-schema", "wrong-types"])
+async def test_a_damaged_file_on_disk_forgets_nothing_and_is_replaced(hass, real_known_devices, events, caplog, raw) -> None:
+    entry, phone = await _phone_leaves_for_31_scans(hass)
+    await _stop(hass, entry)
+    file = Path(hass.config.path(".storage", KNOWN))
+    assert phone in file.read_text()
+    file.write_bytes(raw)
+    await _start(hass, entry)
+    assert f"device:{phone}" in json.loads(file.read_text())["data"]["identities"]
+    assert phone not in caplog.text
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == []
+    _add(hass, "Television", 3)
+    await _scan(hass)
+    assert events == [1]
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    assert not file.exists()
+
+
+async def test_a_partly_damaged_file_keeps_what_can_be_read(hass, hass_storage, events) -> None:
+    entry, phone = await _phone_leaves_for_31_scans(hass)
+    await _stop(hass, entry)
+    # Only this file still knows a device without a registry entry.
+    data = hass_storage[KNOWN]["data"]
+    data["identities"] = [7, "mac:02:00:00:00:00:09", "x"]
+    data["last_scan"] = "?"
+    await _start(hass, entry)
+    assert {f"device:{phone}", "mac:02:00:00:00:00:09"} <= set(hass_storage[KNOWN]["data"]["identities"])
+    hass.states.async_set("device_tracker.old", "home", {"ip": "192.168.1.9", "mac": "02:00:00:00:00:09"})
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == []
+
+
+async def test_a_scan_finished_while_home_assistant_stops_is_remembered(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    television = _add(hass, "Television", 3)
+    hass.set_state(CoreState.stopping)
+    await _scan(hass)
+    assert events == [1]
+    hass.set_state(CoreState.final_write)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    assert f"device:{television}" in hass_storage[KNOWN]["data"]["identities"]
+    hass.set_state(CoreState.running)
+    await _stop(hass, entry)
+    await _start(hass, entry)
+    # Scan history does not save while stopping; the sensor still knows the result.
+    assert hass.states.get(NEW_DEVICE).state == "on"
+    await _scan(hass)
+    assert events == [1]
+    assert hass.states.get(NEW_DEVICE).state == "off"
+
+
+async def test_a_scan_cut_off_by_a_reload_reports_a_new_device_once(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    television = _add(hass, "Television", 3)
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(ip, port, timeout):
+        started.set()
+        await release.wait()
+        return "refused"
+
+    scanner._tcp_status = slow
+    running = hass.async_create_task(scanner.scan(ports=[80]))
+    await started.wait()
+    await _stop_while_scanning(hass, entry)
+    await _start_while_scanning(hass, entry)
+    release.set()
+    await running
+    await hass.async_block_till_done()
+    # The old run changed nothing: not the file, not an event.
+    assert f"device:{television}" not in hass_storage[KNOWN]["data"]["identities"]
+    assert events == []
+    await _scan(hass)
+    assert events == [1] and _notified(hass)
+
+
+async def _stop_while_scanning(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _start_while_scanning(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+
+async def test_a_scan_saved_just_before_an_unload_is_caught_up(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    television = _add(hass, "Television", 3)
+    scanner = hass.data[DOMAIN][DATA_SCANNER]
+    append = scanner._history.async_append
+
+    async def append_then_unload(snapshot):
+        result = await append(snapshot)
+        await _stop_while_scanning(hass, entry)
+        return result
+
+    scanner._history.async_append = append_then_unload
+    await _scan(hass)
+    assert events == [1]
+    assert f"device:{television}" not in hass_storage[KNOWN]["data"]["identities"]
+    await _start(hass, entry)
+    assert f"device:{television}" in hass_storage[KNOWN]["data"]["identities"]
+    assert hass.states.get(NEW_DEVICE).state == "on"
+    await _scan(hass)
+    assert events == [1]
+
+
+async def test_changed_options_and_a_reload_keep_known_devices(hass, hass_storage, events) -> None:
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    phone = _add(hass, "Phone", 2)
+    await _scan(hass)
+    _away(hass, phone)
+    before = deepcopy(hass_storage[KNOWN]["data"])
+    hass.config_entries.async_update_entry(entry, options={CONF_REFRESH_INTERVAL: 60})
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass_storage[KNOWN]["data"] == before
+    _home(hass, phone, 2)
+    await _scan(hass)
+    assert events == [] and hass.states.get(NEW_DEVICE).attributes["detection"] == "compared"
+
+
+async def test_upgrade_knows_a_tracked_phone_without_a_mac(hass, hass_storage, events) -> None:
+    """A tracker's registry device often has neither a MAC connection nor an address."""
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    source = MockConfigEntry(domain="synthetic_source")
+    source.add_to_hass(hass)
+    phone = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("synthetic_source", "phone")}, name="Phone")
+    tracker = er.async_get(hass).async_get_or_create(
+        "device_tracker", "synthetic_source", "phone", device_id=phone.id, config_entry=source).entity_id
+    await _scan(hass)
+    await _stop(hass, entry)
+    hass_storage.pop(KNOWN)
+    await _start(hass, entry)
+    hass.states.async_set(tracker, "home", {"ip": "192.168.1.2"})
+    await _scan(hass)
+    assert events == []
+
+
+async def test_a_mac_address_stays_in_the_private_file(hass, hass_storage, caplog, monkeypatch) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.ha_network_map")
+    entry = await _setup(hass)
+    _add(hass, "Router", 1)
+    await _scan(hass)
+    mac = "02:00:00:00:00:09"
+    # Known from a tracker only, so its identity is the address itself.
+    hass.states.async_set("device_tracker.guest", "home", {"ip": "192.168.1.9", "mac": mac})
+    await _scan(hass)
+    assert f"mac:{mac}" in hass_storage[KNOWN]["data"]["identities"]
+
+    async def disk_error(*_args):
+        raise OSError(mac)
+
+    known = hass.data[DOMAIN][DATA_SCANNER]._known
+    monkeypatch.setattr(known._store, "async_save", disk_error)
+    await _scan(hass)
+    assert "Known devices could not be saved" in caplog.text
+    own_states = [s.as_dict() for s in hass.states.async_all() if "network_map" in s.entity_id]
+    shown = json.dumps([own_states, await async_get_config_entry_diagnostics(hass, entry)], default=str)
+    await _stop(hass, entry)
+    hass_storage[KNOWN]["data"]["last_scan"] = "?"
+    await _start(hass, entry)
+    own = "\n".join(r.getMessage() + (r.exc_text or "") for r in caplog.records
+                    if r.name.startswith("custom_components.ha_network_map"))
+    assert "damaged" in own
+    for text in (shown, own):
+        assert mac not in text and "192.168." not in text and "device:" not in text

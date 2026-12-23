@@ -95,10 +95,14 @@ class FrontendRegistrationTests(unittest.TestCase):
     def test_polish_texts_use_the_menu_names_of_polish_home_assistant(self) -> None:
         card = CARD_PATH.read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("dodaj w Ustawieniach → Urządzenia oraz usługi.", card)
-        self.assertIn("W **Ustawienia → System → Problemy** pojawia się zgłoszenie", readme)
+        self.assertIn("dodaj w menu Ustawienia → Urządzenia oraz usługi.", card)
+        self.assertIn("W menu **Ustawienia → System → Problemy** pojawia się zgłoszenie", readme)
         for text in (card, readme):
             self.assertNotRegex(text, r"Napraw(y|ach)\b|Urządzenia i usługi")
+        pl = (ROOT / "custom_components/ha_network_map/translations/pl.json").read_text(encoding="utf-8")
+        for text in (card, readme, pl):
+            # A menu path keeps its exact name, so it follows "w menu".
+            self.assertNotRegex(text, r"Ustawieniach\s*→|\b[Ww]\s+\**Ustawienia\s*→")
 
     def test_english_texts_use_the_menu_path_of_home_assistant(self) -> None:
         # Repairs sits under System in Home Assistant's Settings.

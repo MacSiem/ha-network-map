@@ -148,6 +148,30 @@ class ComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError): history.decode_history(payload,NOW)
         self.assertEqual(history.decode_history(None,NOW),([],"empty"))
 
+    def test_devices_without_ip_never_make_the_comparison_partial(self):
+        """5.4.4: the sensor said 1 new while the comparison said 0 new, 1 unknown."""
+        before = ip_scan([row("a", "192.0.2.1")], no_ip=12, public_ip=1)
+        after = ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")], no_ip=12, public_ip=1, at=NOW+timedelta(seconds=1))
+        self.assertEqual(history.replay_new_device_baseline([before, after])["new_ids"], frozenset({"device:tv"}))
+        result = history.compare_snapshots(before, after)
+        self.assertEqual((result["state"], result["reasons"]), ("success", []))
+        self.assertEqual((result["counts"]["new"], result["counts"]["unknown"]), (1, 0))
+        # The saved scans are unchanged (5.4.3 validates that field); what is
+        # shown follows the shared rule and still says what was skipped.
+        self.assertEqual(before["coverage"], "partial")
+        for shown in (result["before"], result["after"], history.metadata(before)):
+            self.assertEqual((shown["coverage"], shown["skipped"]["no_ip"]), ("full", 12))
+        gone = history.compare_snapshots(after, ip_scan([row("a", "192.0.2.1")], no_ip=13, at=NOW+timedelta(seconds=2)))
+        self.assertEqual(gone["counts"]["not_in_scan"], 1)
+
+    def test_real_gaps_still_make_the_comparison_partial_and_are_the_only_reasons(self):
+        before = ip_scan([row("a", "192.0.2.1")], no_ip=12)
+        after = ip_scan([row("a", "192.0.2.1"), row("tv", "192.0.2.3")], no_ip=12, device_cap=1, at=NOW+timedelta(seconds=1))
+        result = history.compare_snapshots(before, after)
+        self.assertEqual((result["state"], result["reasons"]), ("partial", ["device_cap"]))
+        self.assertEqual((result["counts"]["new"], result["counts"]["unknown"]), (0, 1))
+        self.assertEqual((result["before"]["coverage"], result["after"]["coverage"]), ("full", "partial"))
+
 class UnknownCounts(unittest.TestCase):
     def test_missing_or_incomparable_pair_has_unknown_delta_counts(self):
         for result in [history.compare_snapshots(None,scan()),history.compare_snapshots(scan(),scan(public=True))]:

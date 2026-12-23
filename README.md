@@ -264,7 +264,8 @@ sizes of the card show the problem instead of the scan time. **New device
 detected** is on when the last completed scan proved a newly seen device and
 stays on until the next scan. The first full scan (or the first one after the
 scan settings changed) becomes the starting point: nothing in it is new, so the
-sensor is off. It is unknown before the first full scan and after a partial
+sensor is off. Devices known before a settings change stay known. It is
+unknown before the first full scan and after a partial
 scan, which cannot prove anything. The `detection` attribute says which case
 applies (`not_scanned`, `baseline`, `compared` or `partial`) and
 `baseline_since` is the time of the starting-point scan.
@@ -276,7 +277,8 @@ scan reports nothing. Only a new device that answered the scan itself counts as
 new. Known devices that do not answer (a sleeping phone, a laptop that is off)
 do not block detection and are not reported as new when they wake up, and a known
 device that drops out of the list for a while (a phone away from home) is not new
-when it comes back. Its attributes carry no device data: the counts
+when it comes back, however long it was away (see
+[Known devices](#known-devices)). Its attributes carry no device data: the counts
 `new_devices` and `unidentified_devices`, `coverage`, `detection` and
 `baseline_since`. **Scan in progress**
 (diagnostic) is on while a scan runs. It also provides a **Scan network** button, disabled by default in the
@@ -326,7 +328,8 @@ urządzenia bez adresu IP (np. Zigbee, Bluetooth) i adresy publiczne poza zakres
 są pomijane. Za nowe uznawane jest tylko urządzenie, które samo odpowiedziało
 na skan; znane urządzenia bez odpowiedzi (uśpiony telefon, wyłączony laptop) nie
 blokują wykrywania, a znane urządzenie, które na pewien czas znika z listy
-(telefon poza domem), po powrocie nie jest nowe. Po porównywalnych
+(telefon poza domem), po powrocie nie jest nowe, także po restarcie i po
+wygaśnięciu zapisanych skanów (patrz [Known devices](#known-devices)). Po porównywalnych
 pełnych skanach zdarzenie `ha_network_map_new_device` zgłasza nowe urządzenia
 jedynie jako liczbę `count`, bez identyfikatorów i adresów; pierwszy odpowiedni
 skan tworzy punkt odniesienia. Filtr klasy adresu i opcjonalny zwarty układ są
@@ -335,7 +338,7 @@ encji są tłumaczone (angielski i polski). Aktualizacja zachowuje istniejące
 identyfikatory encji. Nowa instalacja tworzy je w języku Home Assistant z chwili
 konfiguracji, np. `sensor.network_map_urzadzenia` po polsku zamiast
 `sensor.network_map_devices`. Przed skopiowaniem przykładu z identyfikatorem encji
-sprawdź właściwy identyfikator w **Ustawienia → Urządzenia oraz usługi → Network
+sprawdź właściwy identyfikator w menu **Ustawienia → Urządzenia oraz usługi → Network
 Map → encje** (lub **Ustawienia → Urządzenia oraz usługi → Rejestr encji**,
 wyszukaj „Network Map”).
 
@@ -436,7 +439,7 @@ offline.
 The next scan that reaches the network removes the issue. Devices that are off
 or do not answer are normal and never raise an issue.
 
-**Polski:** W **Ustawienia → System → Problemy** pojawia się zgłoszenie tylko wtedy, gdy
+**Polski:** W menu **Ustawienia → System → Problemy** pojawia się zgłoszenie tylko wtedy, gdy
 skan w ogóle nie dotarł do sieci: system zablokował wszystkie połączenia albo
 host Home Assistant nie ma trasy do sieci. Opis mówi, co poprawić; zgłoszenie
 znika po skanie, który dotrze do sieci.
@@ -483,8 +486,16 @@ limits and coverage. Devices with a stable registry ID or MAC can be compared
 across IP changes. **Not in this scan** means the device was absent from that
 measurement; it is not a claim of downtime. Incompatible methods or scopes,
 missing identity and capped coverage remain partial or unconfirmed. Addressless
-HA service entries are outside the network scope; real devices without an IP
-remain visible as skipped coverage.
+HA service entries are outside the network scope. Devices without an IP and
+public addresses outside the scan scope cannot be probed, so they do not make a
+scan partial (the same rule as **New device detected**, also for scans saved
+earlier); each scan's details still show how many were skipped.
+
+**New in scan** means the device is in the later scan but not in the earlier
+one; **New, no answer** counts those that did not answer the later scan. The
+number can differ from **New device detected**: the comparison looks only at the
+two selected scans, while the sensor also remembers earlier scans and counts a
+device once, when it first answers a scan.
 
 Completed scans are retained locally in Home Assistant: up to 30 scans from
 30 days, with at most 256 measured devices per scan. The private store contains
@@ -506,6 +517,35 @@ Assistant started. A scan’s **Success** confirms that the scan completed and t
 read. It does not mean every device is reachable. **Partial** means the scan
 completed but the list could not be refreshed; **Retry** only reads that list.
 A busy or unconfirmed response never triggers an automatic repeat scan.
+
+### Known devices
+
+Network Map remembers which devices it has already seen in a private file in
+Home Assistant (`.storage/ha_network_map.known_devices`): device registry IDs or
+MAC addresses, the scan settings and the result of the last scan, without names
+or IP addresses. That is why a device that was away is not reported as new,
+even after a restart or when no saved scan contains it any more.
+
+- Saved scans expire after 30 days; known devices do not. If the saved scans are
+  gone, the comparison is empty until two new scans, but known devices stay known
+  and the next scan still reports only devices never seen before.
+- Up to 4096 devices are remembered. Above that, the ones not seen for the
+  longest time are forgotten and count as new if they come back.
+- When you update from 5.4.3 the file is created by itself from the saved scans,
+  the devices already announced and the network devices Home Assistant had before
+  those scans. Going back to 5.4.3 is safe: it ignores the file.
+- If the file gets damaged, it is rebuilt the same way at the next start, and
+  what can still be read in it is kept.
+- Removing the integration deletes this file. Saved scans that have not expired
+  and the list of announced devices stay in Home Assistant, so after adding the
+  integration again those devices are still known.
+
+**Polski:** Mapa sieci trwale pamięta znane urządzenia (identyfikatory z rejestru
+lub adresy MAC, bez nazw i adresów IP) w prywatnym pliku Home Assistant.
+Wygaśnięcie zapisanych skanów po 30 dniach ich nie usuwa. Limit to 4096
+urządzeń; po jego przekroczeniu zapominane są te, których najdłużej nie było
+w skanach, i po powrocie zostaną zgłoszone jako nowe. Aktualizacja nie wymaga
+żadnych kroków, a usunięcie integracji kasuje ten plik.
 
 ## Automation example
 
@@ -539,7 +579,8 @@ action:
 - The card uses browser `localStorage` for intro dismissal, bindings and
   categories. Devices hidden by an administrator are stored in Home Assistant
   (`.storage/ha_network_map.hidden_devices`). Scan results are not persisted in
-  the browser.
+  the browser. Known devices are kept in a private Home Assistant file
+  (`.storage/ha_network_map.known_devices`), without names or IP addresses.
 - Entities, their attributes and the integration diagnostics carry counts,
   times and settings only: no device names, IP or MAC addresses.
 - New-device notifications show the device name, vendor and IP address, never

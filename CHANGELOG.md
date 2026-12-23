@@ -1,11 +1,15 @@
 # Changelog
 
-## 5.4.4 (2026-12-22)
+## 5.4.4 (2026-12-23)
 
-- The **Scan network** action stays available when Network Map is not loaded (for example while it is reloading), so automations that use it stay valid. Running it then shows a clear message in English or Polish.
+- The **Scan network** action stays available while Network Map is reloading or could not start, so automations that use it stay valid, and running it then shows a clear message in English or Polish. If you disable or remove Network Map, the action is gone after the next Home Assistant restart.
 - Fixed: if Network Map failed to start, it could leave its sidebar entry or card behind. It now cleans up, so **Reload** can start it again.
 - Small card sizes: warning and error cards now use the same background colour as other HA Tools cards.
-- While Network Map is not loaded, the card says so in English or Polish instead of showing a general error.
+- While Network Map is not loaded, the card says so in English or Polish instead of showing a general error: administrators read what to do in Settings, other users are told to ask an administrator.
+- Fixed: button, tile and compact cards said "Not scanned yet" and offered a scan while Network Map was not loaded. They now say "Unavailable" and "Network Map is not loaded", without a scan button.
+- Fixed: a device missing from the last 30 saved scans could be reported as new again after a Home Assistant restart. Network Map now remembers known devices (up to 4096), also when saved scans expire after 30 days or you change the scan settings.
+- Fixed: the scan comparison could show a new device as "Unknown" while **New device detected** counted it, only because some devices have no IP address. Both now use the same rule for a complete scan, also for scans saved earlier.
+- The scan comparison counts new devices that did not answer separately and explains why its number can differ from **New device detected**.
 - Compact card: it has the same height for every user, and a line that is cut off shows in full when you hover over it.
 - Light and dark theme: status texts, error messages, counts, the active tab, search hints and buttons under the pointer have stronger contrast, so they are easy to read.
 
@@ -38,9 +42,9 @@
 ## 5.4.1 (2026-12-07)
 
 - Fixed: after a Home Assistant restart the device, online and offline counts and the last successful scan time could stay unknown, and dashboard summaries read "Not scanned yet", even though the last scan was saved. They now come back from the last saved scan right after the restart, without scanning, together with the online/offline status in the device list and the **New device detected** state. The next scan replaces them. Scans are kept for 30 days.
-- Changed: household members who are not administrators no longer see administrator-only controls greyed out. The **Scan** button, the note that only an administrator can scan and the **Scan comparison** tab are hidden for them; a card set to open on the comparison opens on the device list. Administrators see no change.
+- Changed: household members who are not administrators no longer see administrator-only controls greyed out. The **Rescan** button, the note that only an administrator can scan and the **Scan comparison** tab are hidden for them; a card set to open on the comparison opens on the device list. Administrators see no change.
 - Fixed: on phones the **Network Map** sidebar panel now shows Home Assistant's toolbar with the menu button and the title, so the sidebar opens without the browser's back button. The panel looks the same as before on wider screens.
-- The window that opens the full map from a small card shows its title once, in the window header, and keeps the **Scan** button for administrators. Keyboard focus stays inside the window while it is open, Esc closes it and returns focus to the card, and entity details open on top of it. The panel on phones likewise shows its title only in the toolbar.
+- The window that opens the full map from a small card shows its title once, in the window header, and keeps the **Rescan** button for administrators. Keyboard focus stays inside the window while it is open, Esc closes it and returns focus to the card, and entity details open on top of it. The panel on phones likewise shows its title only in the toolbar.
 - Button and tile cards now match Bubble Card's button (icon circle, text sizes and height), so they line up next to Bubble buttons on a dashboard. Very narrow ones keep the earlier layout.
 
 ## 5.4.0 (2026-12-06)

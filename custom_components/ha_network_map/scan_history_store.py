@@ -162,6 +162,10 @@ class ScanHistory:
         """Number of retained saved scans (diagnostics; no content)."""
         return len(self._retained())
 
+    def saved_scans(self) -> list[dict]:
+        """Retained scans oldest first, for the known-devices memory at setup."""
+        return list(reversed(self._retained()))
+
     def event_baseline(self):
         """Return the new-device baseline rebuilt from the retained saved scans.
 

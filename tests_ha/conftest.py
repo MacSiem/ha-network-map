@@ -3,8 +3,12 @@
 from unittest.mock import patch
 
 import pytest
+from homeassistant.helpers.storage import Store as HAStore
 
 pytest_plugins = "pytest_homeassistant_custom_component"
+
+KNOWN_DEVICES = "ha_network_map.known_devices"
+ACTUAL_LOAD, ACTUAL_WRITE, ACTUAL_REMOVE = HAStore._async_load, HAStore._async_write_data, HAStore.async_remove
 
 
 @pytest.fixture(autouse=True)
@@ -19,7 +23,6 @@ def hass_storage():
     # registries/auth, but the scan history confirms a save by reading its file
     # back, so that one store writes a real file. (Harness-only use of the
     # private hook; the integration does not touch it.)
-    from homeassistant.helpers.storage import Store as HAStore
     from pytest_homeassistant_custom_component.common import mock_storage
 
     actual_write = HAStore._async_write_data
@@ -34,6 +37,25 @@ def hass_storage():
 
         with patch.object(HAStore, "_async_write_data", new=selected_write):
             yield data
+
+
+@pytest.fixture
+def real_known_devices(hass_storage):
+    """Read and write the known-devices file for real, to damage it on disk."""
+    mocked_load, mocked_write, mocked_remove = HAStore._async_load, HAStore._async_write_data, HAStore.async_remove
+
+    async def load(store):
+        return await (ACTUAL_LOAD if store.key == KNOWN_DEVICES else mocked_load)(store)
+
+    async def write(store, *arguments):
+        await (ACTUAL_WRITE if store.key == KNOWN_DEVICES else mocked_write)(store, *arguments)
+
+    async def remove(store):
+        await (ACTUAL_REMOVE if store.key == KNOWN_DEVICES else mocked_remove)(store)
+
+    with (patch.object(HAStore, "_async_load", new=load), patch.object(HAStore, "_async_write_data", new=write),
+          patch.object(HAStore, "async_remove", new=remove)):
+        yield
 
 
 @pytest.fixture(autouse=True)

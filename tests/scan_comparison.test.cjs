@@ -128,6 +128,20 @@ test('group and active-role changes erase private comparison immediately',async(
   }finally{f.close();}
  }
 });
+for (const [language,fresh,silent,hint] of [
+ ['en','New in scan','New, no answer',/New device detected.*can differ/],
+ ['pl','Nowe w skanie','Nowe, bez odpowiedzi',/Wykryto nowe urządzenie.*może być inna/],
+]) test(`new devices that did not answer are counted apart and the sensor difference is explained (${language})`,async()=>{
+ const f=fixture();try{
+  const row=(id,reachable)=>({kind:'new',stable_id:'device:'+id,before:null,after:{name:id,ip:'192.0.2.9',stable_id:'device:'+id,reachable,open_ports:[]}});
+  f.result.changes=[row('tv',true),row('plug',false)];f.result.counts={new:2,not_in_scan:0,ip_changed:0,unchanged:0,unknown:0};
+  f.hass.language=language;f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
+  const root=f.card.shadowRoot,counts=Array.from(root.querySelectorAll('.comparison-counts span'),s=>s.textContent);
+  assert.ok(counts.includes('1'+fresh),counts.join('|'));assert.ok(counts.includes('1'+silent),counts.join('|'));
+  assert.deepEqual(Array.from(root.querySelectorAll('[data-comparison-detail] span:not(.mn)'),s=>s.textContent),[fresh,silent]);
+  assert.match(root.querySelector('[data-comparison-new-hint]').textContent,hint);
+ }finally{f.close();}
+});
 test('incomparable pair does not show zero measured delta counts',async()=>{
  const f=fixture();try{f.result.comparable=false;f.result.state='unconfirmed';f.result.reasons=['method_mismatch'];f.result.changes=[];f.result.counts=Object.fromEntries(Object.keys(f.result.counts).map(k=>[k,null]));
   f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
@@ -178,6 +192,32 @@ test('successful comparison requires valid matching source method scope and date
    f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
    assert.equal(f.card._comparison.state,'error',kind);assert.equal(f.card._comparison.error,'invalid_response',kind);
    assert.equal(f.card._comparison.data,null,kind);
+  }finally{f.close();}
+ }
+});
+
+test('every history status, reason and error code of the integration has a sentence in the card',async()=>{
+ const root=join(__dirname,'../custom_components/ha_network_map');
+ const py=name=>readFileSync(join(root,name),'utf8');
+ const store=py('scan_history_store.py'),rules=py('scan_history.py');
+ const statuses=[...new Set([...store.matchAll(/_status = "(\w+)"/g),...rules.matchAll(/return retain\(.*"(\w+)" if .* else "(\w+)"/g),...rules.matchAll(/return \[\],\s*"(\w+)"/g)].flatMap(m=>m.slice(1).filter(Boolean)))];
+ for(const status of ['ready','empty','migrated','unavailable','save_failed','unloaded'])assert.ok(statuses.includes(status),status+' in '+statuses);
+ const reasons=[...new Set([...(rules.match(/^SKIPS = .*$/m)[0]+rules.match(/^REASONS = .*$/m)[0]).matchAll(/"(\w+)"/g),...rules.matchAll(/"(invalid_order|missing_pair)"/g),...store.matchAll(/reasons=\["(\w+)"\]/g)].map(m=>m[1])),'method_mismatch','scope_mismatch','mode_mismatch','caps_mismatch'];
+ assert.ok(reasons.length>=15,reasons.join());
+ for(const language of ['en','pl']){
+  const f=fixture();try{
+   f.hass.language=language;f.card.hass=f.hass;await flush();f.card.setActiveTab('comparison');await f.card._loadComparison();
+   for(const status of statuses){f.card._comparison.historyStatus=status;assert.ok(!f.card._renderComparisonTab().includes(': '+status+'</p>'),language+' '+status);}
+   for(const reason of [...reasons,'history_unavailable','entry_not_loaded'])assert.notEqual(f.card._comparisonReason(reason),reason,language+' '+reason);
+  }finally{f.close();}
+ }
+});
+test('a household user is never told to install or configure the missing integration',async()=>{
+ for(const [language,words] of [['en',/Ask an administrator/],['pl',/Poproś administratora/]]){
+  const f=fixture();try{
+   f.card.hass={...f.hass,language,user:{id:'ordinary',is_admin:false}};await flush();
+   for(const code of ['unknown_command','entry_not_loaded']){assert.match(f.card._scanMessage(code),words);assert.doesNotMatch(f.card._scanMessage(code),/HACS|Settings|Ustawienia/);}
+   f.card.hass={...f.hass,language};await flush();assert.match(f.card._scanMessage('unknown_command'),/HACS/);
   }finally{f.close();}
  }
 });

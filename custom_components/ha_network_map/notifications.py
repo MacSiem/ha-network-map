@@ -8,9 +8,10 @@ devices replaces that notification instead of adding another one. Optionally
 the same text goes to phones chosen by an administrator (``notify.*``).
 
 Each device is announced once: the memory is kept in the integration's own
-storage, so a restart never repeats it. On the first start of 5.4.3 that memory
-is seeded with every device in the saved scans, so an upgrade announces nothing
-that was already known. The notification goes away when an administrator hides
+storage, so a restart never repeats it. Which devices are new is decided by the
+known devices (``known_devices.py``), which outlive the saved scans. On the
+first start of 5.4.3 that memory is seeded with every device in the saved scans,
+so an upgrade announces nothing that was already known. The notification goes away when an administrator hides
 the listed devices, marks the list as checked or opens the Network Map panel,
 or dismisses it in Home Assistant.
 """
@@ -128,6 +129,7 @@ class NewDeviceNotifier:
         self._store = store if store is not None else Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
         self._pending: list[dict[str, Any]] = []
         self._notified: list[str] = []
+        self._from_file = False
         self._shown = False
         self._unsub_dismiss: Callable[[], None] | None = None
 
@@ -146,6 +148,7 @@ class NewDeviceNotifier:
             self._pending = []
             await self._async_save()
         else:
+            self._from_file = True
             pending = data.get("pending") if isinstance(data, dict) else None
             notified = data.get("notified") if isinstance(data, dict) else None
             self._pending = [dict(item) for item in pending if _valid_device(item)][-MAX_PENDING:] \
@@ -171,6 +174,10 @@ class NewDeviceNotifier:
     def pending(self) -> list[dict[str, Any]]:
         """Devices announced and not checked yet (administrators only)."""
         return [dict(item) for item in self._pending]
+
+    def remembered_ids(self) -> list[str]:
+        """Devices an earlier run remembered; empty when the memory was just created."""
+        return list(self._notified) if self._from_file else []
 
     def notified_count(self) -> int:
         return len(self._notified)

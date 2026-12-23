@@ -155,7 +155,7 @@
   },
   "exceptions": {
     "entry_not_loaded": {
-      "message": "Mapa sieci nie jest załadowana. Dodaj albo włącz integrację w Ustawienia → Urządzenia oraz usługi i spróbuj ponownie."
+      "message": "Mapa sieci nie jest załadowana. W menu Ustawienia → Urządzenia oraz usługi znajdź integrację „Network Map” i dodaj ją, włącz albo przeładuj."
     }
   },
   "selector": {

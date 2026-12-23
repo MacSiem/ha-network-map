@@ -30,6 +30,7 @@ from .const import (
     CONF_REFRESH_INTERVAL,
     DATA_FRONTEND_REGISTERED,
     DATA_HIDDEN,
+    DATA_KNOWN,
     DATA_NOTIFIER,
     DATA_PANEL_REGISTERED,
     DATA_REFRESH_INTERVAL,
@@ -46,9 +47,10 @@ from .frontend import (
     async_unregister_card, async_unregister_panel,
 )
 from .hidden_devices import HiddenDevices
+from .known_devices import KnownDevices, async_remove_known_devices
 from .notifications import NewDeviceNotifier, notification_settings
 from .repairs import async_delete_scan_issues, async_update_scan_issues
-from .scanner import NetworkScanner
+from .scanner import NetworkScanner, network_devices_registered_before
 from .scan_history_store import ScanHistory
 from .websocket_api import SCAN_FIELDS, async_register_commands
 
@@ -59,7 +61,7 @@ PLATFORMS = ["sensor", "binary_sensor", "button"]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 # hass.data keys one entry setup writes; a failed setup puts them back.
 _SETUP_KEYS = (
-    "scan_history", DATA_HIDDEN, DATA_REFRESH_INTERVAL, DATA_SCANNER, DATA_NOTIFIER,
+    "scan_history", DATA_KNOWN, DATA_HIDDEN, DATA_REFRESH_INTERVAL, DATA_SCANNER, DATA_NOTIFIER,
     DATA_PANEL_REGISTERED, DATA_FRONTEND_REGISTERED, DATA_FRONTEND_CLEANUP_PENDING,
 )
 
@@ -171,19 +173,32 @@ async def _async_setup_steps(
     await hidden.async_load()
     bucket[DATA_HIDDEN] = hidden
     bucket[DATA_REFRESH_INTERVAL] = refresh_interval_from_options(entry.options)
-    scanner = NetworkScanner(hass, history=history, hidden=hidden)
-    undo.append(scanner.close)
-    bucket[DATA_SCANNER] = scanner
+    # 5.4.4: known devices outlive the 30 saved scans.
+    known = KnownDevices(hass)
+    undo.append(known.async_close)
+    await known.async_load(history.saved_scans())
+    bucket[DATA_KNOWN] = known
     # 5.4.3: a Home Assistant notification when a scan finds new devices.
     notifier = NewDeviceNotifier(hass, lambda: notification_settings(dict(entry.options)))
 
     def _known_devices() -> frozenset:
-        baseline = history.event_baseline()
+        baseline = known.baseline
         return history.known_identities() | (baseline[0] if baseline else frozenset())
 
     undo.append(notifier.close)
     await notifier.async_load(_known_devices)
     bucket[DATA_NOTIFIER] = notifier
+    if known.created:
+        # Upgrade: devices from before the saved scans must not come back as new.
+        scans, remembered = history.saved_scans(), notifier.remembered_ids()
+        if scans or remembered:
+            registered = network_devices_registered_before(hass, scans[0]["started_at"] if scans else None)
+            # Listed by a saved scan but silent so far: still new once it answers.
+            waiting = history.known_identities() - (known.baseline[0] if known.baseline else frozenset())
+            await known.async_seed([*remembered, *(registered - waiting)])
+    scanner = NetworkScanner(hass, history=history, hidden=hidden, known=known)
+    undo.append(scanner.close)
+    bucket[DATA_SCANNER] = scanner
     scanner.on_new_devices = notifier.schedule
     # 5.4.3: a Repairs issue only when a scan could not reach the network at all.
     scanner.on_scan_outcomes = lambda outcomes: async_update_scan_issues(hass, outcomes)
@@ -232,6 +247,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         history = bucket.pop("scan_history", None)
         if history is not None:
             await history.async_close()
+        known = bucket.pop(DATA_KNOWN, None)
+        if known is not None:
+            await known.async_close()
         bucket.pop(DATA_HIDDEN, None)
         bucket.pop(DATA_REFRESH_INTERVAL, None)
         if bucket.pop(DATA_PANEL_REGISTERED, False):
@@ -252,5 +270,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Removing the integration also removes its Repairs issues."""
+    """Removing the integration also removes its Repairs issues and known devices."""
     async_delete_scan_issues(hass)
+    await async_remove_known_devices(hass)

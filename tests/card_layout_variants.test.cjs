@@ -337,25 +337,69 @@ test('warn and error small cards use the tint of the card layout module, with no
 });
 
 // Every WebSocket command answers entry_not_loaded while no entry is loaded.
-for (const [language, expected, short] of [
-  ['en', 'Network Map is not loaded. Add or enable the integration', 'Network Map is not loaded'],
-  ['pl', 'Mapa sieci nie jest załadowana. Dodaj albo włącz integrację', 'Mapa sieci nie jest załadowana'],
-]) test(`the card says in plain words that the integration is not loaded (${language})`, async () => {
-  const notLoaded = async () => { throw { code: 'entry_not_loaded', message: 'Network Map is not loaded' }; };
-  const full = await fixture({}, { language });
+for (const [language, admin, expected] of [
+  ['en', true, 'Network Map is not loaded. In Settings → Devices & services, find “Network Map” and add, enable or reload it.'],
+  ['en', false, 'Network Map is not loaded. Ask an administrator to check the integration.'],
+  ['pl', true, 'Mapa sieci nie jest załadowana. W menu Ustawienia → Urządzenia oraz usługi znajdź integrację „Network Map” i dodaj ją, włącz albo przeładuj.'],
+  ['pl', false, 'Mapa sieci nie jest załadowana. Poproś administratora o sprawdzenie integracji.'],
+]) test(`the full card says what to do when the integration is not loaded (${language}, ${admin ? 'administrator' : 'household'})`, async () => {
+  const full = await fixture({}, { language, admin });
   try {
-    full.hass.callWS = notLoaded;
+    full.hass.callWS = async () => { throw { code: 'entry_not_loaded', message: 'Network Map is not loaded' }; };
     await full.card._reloadFromApi();
     full.card._doRender();
     assert.ok(full.r.querySelector('[data-nm-seg="error"]').textContent.includes(expected));
+    if (!admin) return;
     await full.card._scanAllSubnets();
     full.card._doRender();
     assert.ok(full.r.querySelector('#scanActionResult').textContent.includes(expected));
-    assert.ok(full.card._comparisonReason('entry_not_loaded').startsWith(expected));
+    assert.equal(full.card._comparisonReason('entry_not_loaded'), expected);
+    const strings = JSON.parse(readFileSync(join(__dirname, `../custom_components/ha_network_map/translations/${language}.json`), 'utf8'));
+    assert.equal(strings.exceptions.entry_not_loaded.message, expected, 'the action says the same');
   } finally { full.close(); }
-  const small = await fixture({ variant: 'tile' }, { language, scan: notLoaded });
+});
+
+// Home Assistant keeps the entities of an unloaded entry as unavailable.
+const unloaded = () => Object.fromEntries(Object.entries(states()).map(([id, item]) => [id, id.includes('other') ? item : { state: 'unavailable', attributes: { restored: true } }]));
+const small = f => { const root = f.r.querySelector('.hat-l'); return { value: root.querySelector('.hat-l-value')?.textContent, state: root.dataset.state, scan: root.querySelectorAll('[data-hat-action="scan"]').length, text: root.textContent }; };
+for (const variant of ['button', 'tile', 'compact']) for (const [language, value, line, noScan] of [
+  ['en', 'Unavailable', 'Network Map is not loaded', 'Not scanned yet'],
+  ['pl', 'Niedostępna', 'Mapa sieci nie jest załadowana', 'Brak skanu'],
+]) for (const admin of [true, false]) test(`${variant}: not loaded is an error, not a missing scan (${language}, ${admin ? 'administrator' : 'household'})`, async () => {
+  const f = await fixture({ variant }, { language, admin });
   try {
-    await small.card._runSmallAction('scan');
-    assert.ok(small.r.querySelector('.hat-l-line').textContent.includes(short));
-  } finally { small.close(); }
+    f.card.hass = { ...f.hass, states: unloaded() };
+    let shown = small(f);
+    assert.deepEqual([shown.value, shown.state, shown.scan], [value, 'error', 0]);
+    assert.ok(shown.text.includes(line));
+    assert.ok(!shown.text.includes(noScan));
+    // Unknown still means that no scan has completed.
+    f.card.hass = { ...f.hass, states: states({ total: 'unknown', online: 'unknown', last: 'unknown' }) };
+    shown = small(f);
+    assert.deepEqual([shown.value, shown.state, shown.scan], [noScan, 'idle', admin ? 1 : 0]);
+  } finally { f.close(); }
+});
+
+test('one unavailable entity is neither an outage nor a missing scan', async () => {
+  const f = await fixture({ variant: 'tile' });
+  try {
+    f.card.hass = { ...f.hass, states: states({ total: 'unavailable' }) };
+    assert.deepEqual([small(f).value, small(f).state, small(f).scan], ['24 devices online', 'ok', 1]);
+    f.card.hass = { ...f.hass, states: states({ online: 'unavailable' }) };
+    assert.deepEqual([small(f).value, small(f).state, small(f).scan], ['30 devices', 'ok', 1]);
+  } finally { f.close(); }
+});
+
+test('a scan refused with entry_not_loaded shows the outage before the entities change', async () => {
+  // The entry is unloaded between the last state update and the press.
+  let f;
+  f = await fixture({ variant: 'tile' }, { scan: async () => { f.hass.states = unloaded(); throw { code: 'entry_not_loaded' }; } });
+  try {
+    await f.card._runSmallAction('scan');
+    assert.deepEqual([small(f).value, small(f).state, small(f).scan], ['Unavailable', 'error', 0]);
+    assert.ok(small(f).text.includes('Network Map is not loaded'));
+    // The reply alone is enough when the states have not arrived yet.
+    f.card.hass = { ...f.hass, states: states() };
+    assert.deepEqual([small(f).value, small(f).scan], ['Unavailable', 0]);
+  } finally { f.close(); }
 });

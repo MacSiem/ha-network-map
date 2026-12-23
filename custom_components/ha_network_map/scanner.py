@@ -169,15 +169,39 @@ def _registry_devices(reg: Any) -> Iterable[Any]:
         yield devices[item] if isinstance(item, str) else item
 
 
+def network_devices_registered_before(hass: HomeAssistant, moment: str | None) -> set[str]:
+    """Identities of network devices Home Assistant had before ``moment`` (None = now).
+
+    Used once, when the known-devices file is created on an upgrade: a device
+    registered before the oldest saved scan is not new to this home, also when
+    it was away during all saved scans.
+    """
+    limit = _utc(moment) if moment else None
+    tracked = {entry.device_id for entry in er.async_get(hass).entities.values()
+               if entry.device_id and entry.entity_id.startswith("device_tracker.")}
+    found = set()
+    for device in _registry_devices(dr.async_get(hass)):
+        created = getattr(device, "created_at", None)
+        if limit is not None and (created is None or created >= limit):
+            continue
+        has_mac = any(isinstance(c, (list, tuple)) and len(c) == 2 and c[0] == dr.CONNECTION_NETWORK_MAC
+                      for c in device.connections)
+        if has_mac or device.id in tracked or _ip_from_url(device.configuration_url):
+            found.add(f"device:{device.id}")
+    return found
+
+
 class NetworkScanner:
     """Read HA's view of the network; optionally probe TCP reachability."""
 
     # Replaced as a whole, never changed in place.
     _restored_reachability: dict[str, tuple[str, bool, list[int]]] = {}
 
-    def __init__(self, hass: HomeAssistant, *, history=None, hidden=None) -> None:
+    def __init__(self, hass: HomeAssistant, *, history=None, hidden=None, known=None) -> None:
         self.hass = hass
         self._history = history
+        # Remembered device identities (KnownDevices); None = saved scans only.
+        self._known = known
         # Administrator-managed hidden devices (HiddenDevices); None = none hidden.
         self._hidden = hidden
         self._closed = False
@@ -213,6 +237,8 @@ class NetworkScanner:
         self._restored_reachability = {}
         if history is not None and hasattr(history, "last_scan"):
             self._restore_last_scan(history.last_scan())
+        if known is not None:
+            self._restore_known_devices(known)
 
     def _restore_last_scan(self, saved: dict[str, Any] | None) -> None:
         """Show the last saved scan after a restart, without probing anything.
@@ -248,6 +274,21 @@ class NetworkScanner:
             self._baseline_since = saved["baseline_since"]
         if saved.get("baseline") is not None:
             self._event_baseline = saved["baseline"]
+
+    def _restore_known_devices(self, known) -> None:
+        """Continue from the remembered starting point, not only the saved scans.
+
+        Saved scans are limited to 30 and to 30 days; replaying them alone would
+        call a device missing from all of them new (5.4.4).
+        """
+        if known.baseline is not None:
+            self._event_baseline = known.baseline
+            self._baseline_since = known.baseline_since
+        last = known.last_scan
+        if last is not None and self._last_scan_finished_at is not None:
+            self._new_devices = last["new_devices"]
+            self._last_coverage = last["coverage"]
+            self._detection = last["detection"]
 
     async def async_refresh_device_list(self) -> None:
         """Re-read the device list (no network probe) and refresh the entities."""
@@ -467,9 +508,11 @@ class NetworkScanner:
                 include_public_ips=include_public_ips, discovered=len(frozen),
                 eligible=eligible, skipped=skipped, reasons=discovery_reasons,
             )
+            saved = False
             if self._history is not None and not self._closed:
                 try:
                     self._history_status = await self._history.async_append(snapshot)
+                    saved = self._history_status == "saved"
                 except (ValueError,TypeError,OSError):
                     # Scan remains successful; never claim the history was saved.
                     self._history_status = "save_failed"
@@ -479,12 +522,20 @@ class NetworkScanner:
                     self.on_scan_outcomes(dict(outcomes))
                 except Exception:  # a Repairs update must never fail a completed scan
                     _LOGGER.warning("Scan problem report could not be updated", exc_info=True)
-            new_ids = self._emit_new_device_event(snapshot)
+            # A scan cut off by an unload and not saved leaves no trace: the next
+            # scan reports its new devices, so they are not reported twice.
+            new_ids = self._emit_new_device_event(snapshot) if saved or not self._closed else frozenset()
             if new_ids and self.on_new_devices is not None and not self._closed:
                 try:
                     self.on_new_devices(self._new_device_details(snapshot, new_ids))
                 except Exception:  # a notification must never fail a completed scan
                     _LOGGER.warning("New device notification could not be scheduled", exc_info=True)
+            if self._known is not None and not self._closed:
+                self._event_baseline = self._known.update(
+                    self._event_baseline, snapshot, self._new_devices, self._last_coverage,
+                    self._detection, self._baseline_since,
+                )
+                await self._known.async_save()
             # Entities are refreshed when _scan_activity ends, right after this.
             # The operation has finished; the lock exits before the caller sees this result.
             return self.get_status() | {"queued": False}
