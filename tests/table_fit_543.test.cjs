@@ -106,3 +106,9 @@ test('in the narrow column toolbar no control gets a px flex-basis as its height
     assert.equal(winner(search, ''), '1 1 240px', 'the wide row is unchanged');
   } finally { dom.window.close(); }
 });
+
+test('the empty choice of the entity list has one pair of dashes', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../custom_components/ha_network_map/www/ha-network-map.js'), 'utf8');
+  assert.match(source, /selectEntity: '— Select entity —'/);
+  assert.doesNotMatch(source, /— ' \+ this\._t\('selectEntity'\)/);
+});

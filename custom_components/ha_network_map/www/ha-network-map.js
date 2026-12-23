@@ -3845,7 +3845,7 @@ class HaNetworkMap extends HTMLElement {
       h += '<div style="margin-top:16px;padding:16px;background:var(--bento-bg);border-radius:var(--bento-radius-sm)">' +
         '<div style="font-weight:500;margin-bottom:8px">' + this._t('manualBind') + '</div>' +
         '<select class="fs" id="deviceSelect" aria-label="' + _esc(this._t('haEntity')) + '" style="width:100%;margin-bottom:8px">' +
-        '<option value="">— ' + this._t('selectEntity') + '</option>';
+        '<option value="">' + this._t('selectEntity') + '</option>';
 
       Object.keys(this._hass.states).filter(e => e.startsWith('device_tracker.')).forEach(e => {
         h += '<option value="' + _esc(e) + '">' + _esc(this._hass.states[e].attributes?.friendly_name || e) + '</option>';
